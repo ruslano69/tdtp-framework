@@ -6,4 +6,4 @@
 package version
 
 // Version is the semantic version of the tdtp-framework.
-const Version = "1.26.7"
+const Version = "1.27.0"
