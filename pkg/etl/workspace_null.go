@@ -27,6 +27,9 @@ const (
 	nullsDatabase
 	// nullsCSV — своего обозначения нет: пустая ячейка и слово NULL.
 	nullsCSV
+	// nullsSQLite — тоже 0x00, но "" — значение в колонке любого типа: SQLite
+	// хранит пустую строку и в BOOLEAN, и в DECIMAL, отдельно от NULL.
+	nullsSQLite
 )
 
 // SetSourceType сообщает workspace, из какого источника наполняется таблица
@@ -40,6 +43,8 @@ func (w *Workspace) SetSourceType(tableName, sourceType string) {
 		w.nullStyles[tableName] = nullsTDTP
 	case "csv":
 		w.nullStyles[tableName] = nullsCSV
+	case "sqlite":
+		w.nullStyles[tableName] = nullsSQLite
 	default:
 		w.nullStyles[tableName] = nullsDatabase
 	}
@@ -48,8 +53,8 @@ func (w *Workspace) SetSourceType(tableName, sourceType string) {
 // columnNull — правило NULL для одной колонки.
 type columnNull struct {
 	marker string // "" — маркера нет
-	// emptyIsNull: "" не может быть значением. Это любая нетекстовая колонка,
-	// а у CSV — любая.
+	// emptyIsNull: "" не может быть значением. Это любая нетекстовая колонка
+	// (кроме SQLite-источника), а у CSV — любая.
 	emptyIsNull bool
 	wordIsNull  bool // слово "NULL" (только CSV)
 }
@@ -57,8 +62,12 @@ type columnNull struct {
 func nullRules(fields []packet.Field, style nullStyle) []columnNull {
 	rules := make([]columnNull, len(fields))
 	for i, f := range fields {
-		if style == nullsCSV {
+		switch style {
+		case nullsCSV:
 			rules[i] = columnNull{emptyIsNull: true, wordIsNull: true}
+			continue
+		case nullsSQLite:
+			rules[i] = columnNull{} // только 0x00
 			continue
 		}
 		isText := schema.IsTextType(schema.NormalizeType(schema.DataType(strings.ToUpper(f.Type))))
