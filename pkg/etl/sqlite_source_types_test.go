@@ -8,6 +8,7 @@ package etl
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -119,8 +120,8 @@ func decimalColumn(t *testing.T, source string, precision, scale int, values ...
 	return w
 }
 
-// Точно хранится целочисленный DECIMAL длиннее 15 цифр, у любого источника;
-// без заданной точности — только у SQLite. Ценой этого такие целые делятся
+// Целые значения точно хранит любой DECIMAL SQLite-источника, а у остальных —
+// целочисленный DECIMAL длиннее 15 цифр. Ценой этого такие целые делятся
 // нацело. Остальные DECIMAL — double, как раньше.
 func TestWorkspace_ExactIntegerDecimals(t *testing.T) {
 	const big = "9007199254740993" // 2^53+1: double его не вмещает
@@ -136,7 +137,8 @@ func TestWorkspace_ExactIntegerDecimals(t *testing.T) {
 		{"tdtp", 0, 0, false},
 		{"mssql", 15, 0, false},
 		{"tdtp", 19, 2, false},
-		{"sqlite", 12, 2, false},
+		{"sqlite", 12, 2, true},
+		{"mssql", 19, 2, false},
 	} {
 		_, kept := tableRows(t, decimalColumn(t, c.source, c.precision, c.scale, big), "SELECT n FROM t")
 		_, half := tableRows(t, decimalColumn(t, c.source, c.precision, c.scale, "5"), "SELECT n / 2 FROM t")
@@ -193,4 +195,77 @@ func TestTDTPSource_KeepsLargeIntegerDecimal(t *testing.T) {
 	if want := []string{"9007199254740993"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+}
+
+// sqliteSourceOf создаёт базу по script и отдаёт её таблицу t как источник.
+func sqliteSourceOf(t *testing.T, script string) (string, SourceConfig) {
+	t.Helper()
+	database := filepath.Join(t.TempDir(), "src.db")
+	db, err := sql.Open("sqlite", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(script); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return database, SourceConfig{Name: "t", Type: "sqlite", DSN: database, Query: "SELECT * FROM t ORDER BY id"}
+}
+
+func compareWithPlainSQLite(t *testing.T, script string, queries ...string) {
+	t.Helper()
+	database, source := sqliteSourceOf(t, script)
+	for _, query := range queries {
+		want := sqliteValues(t, database, query)
+		got := pipelineValues(t, source, query)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s\n  got  %q\n  want %q", query, got, want)
+		}
+	}
+}
+
+// Пустые строки в нетекстовых колонках не мешают записать XLSX.
+func TestSQLiteSource_EmptyStringXLSX(t *testing.T) {
+	_, source := sqliteSourceOf(t, `
+CREATE TABLE t (id INTEGER, flag BOOLEAN, money DECIMAL(12,2), born DATE);
+INSERT INTO t VALUES (1,'','','');`)
+	destination := filepath.Join(t.TempDir(), "out.xlsx")
+	runNullPipeline(t, source, "SELECT * FROM t",
+		OutputConfig{Type: "xlsx", XLSX: &XLSXOutputConfig{Destination: destination}})
+	if _, err := os.Stat(destination); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SQLite держит в DECIMAL(p,s) целое значение точным 64-битным целым при любом
+// scale. Колонка REAL округляла его.
+func TestSQLiteSource_ScaledDecimalsMatchPlainSQLite(t *testing.T) {
+	compareWithPlainSQLite(t, `
+CREATE TABLE t (id INTEGER, money DECIMAL(19,2), wide DECIMAL(30,6));
+INSERT INTO t VALUES (1,9007199254740993,9007199254740993);
+INSERT INTO t VALUES (2,5,2.5);
+INSERT INTO t VALUES (3,1500.25,100.00);`,
+		"SELECT * FROM t ORDER BY id",
+		"SELECT id FROM t WHERE money = 9007199254740993",
+		"SELECT id, money / 2, wide / 2 FROM t WHERE id > 1 ORDER BY id",
+		"SELECT id FROM t ORDER BY money",
+	)
+}
+
+// Пустая строка в нетекстовой колонке SQLite — значение, а не NULL: настоящий
+// NULL адаптер отмечает отдельно.
+func TestSQLiteSource_EmptyStringIsNotNull(t *testing.T) {
+	compareWithPlainSQLite(t, `
+CREATE TABLE t (id INTEGER, flag BOOLEAN, num NUMERIC, money DECIMAL(12,2), n INTEGER, r REAL,
+                born DATE, seen DATETIME);
+INSERT INTO t VALUES (1,'','','','','','','');
+INSERT INTO t VALUES (2,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+INSERT INTO t VALUES (3,1,2,3.5,4,5.5,'2000-01-01','2000-01-01 10:00:00');`,
+		"SELECT COUNT(flag), COUNT(num), COUNT(money), COUNT(n), COUNT(r), COUNT(born), COUNT(seen) FROM t",
+		"SELECT id FROM t WHERE flag IS NULL",
+		"SELECT id FROM t WHERE num = ''",
+		"SELECT id, flag, num, money, n, r, born FROM t WHERE id < 3 ORDER BY id",
+	)
 }

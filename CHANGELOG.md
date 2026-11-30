@@ -14,7 +14,11 @@ declared types, as in `--export`.
 
 What changes in the output of a `sqlite` source:
 
-- the schema declares those types instead of `TEXT`;
+- the schema declares those types instead of `TEXT`; a renamed `DECIMAL` column
+  has no precision or scale;
+- a `DECIMAL` column behaves as in SQLite: whole values stay exact at any scale
+  and **divide like integers** (`5 / 2` is `2`; write `/ 2.0`);
+- an empty string stays an empty string in a column of any type;
 - a `DATE` is written as `1990-05-15`, no longer as `1990-05-15T00:00:00Z`, and
   a `DATETIME` as `2026-08-21 14:38:11.527`, as other sources already were.
 
@@ -23,9 +27,9 @@ Fixed for every source along the way:
 - a date-time kept no fraction of a second in the pipeline result;
 - a `BOOLEAN` value other than 1/0/true/false became false; it now stays as is.
 - an integer `DECIMAL` with more than 15 digits was rounded: 9007199254740993
-  came out as 9007199254740992. It is now exact. **Such a column divides like an
-  integer** (`5 / 2` is `2`; write `/ 2.0`), and `SUM` past 64 bits stops with
-  `integer overflow`. Fractional `DECIMAL` is still a double; see "Known
+  came out as 9007199254740992. It is now exact. **From other sources such a
+  column divides like an integer** too, and `SUM` past 64 bits stops with
+  `integer overflow`. Fractional values are still doubles; see "Known
   limitations" in `docs/ETL_PIPELINE.md`.
 
 ### Fixed — pipelines computed wrong results over NULL

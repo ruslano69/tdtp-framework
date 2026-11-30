@@ -272,7 +272,8 @@ empty string. What counts as NULL depends on the source:
 | database | the database's NULL; the text `[NULL]` stays text |
 | `csv` | an empty cell or the word `NULL`; CSV has no other way to say it |
 
-In a column that is not text, an empty value is NULL for every source. A NULL in
+In a column that is not text, an empty value is NULL too, except from a `sqlite`
+source: SQLite can store an empty string in any column, and it stays one. A NULL in
 the result, including one made by the transform (an unmatched `LEFT JOIN`), is
 written with the field's declared NULL marker; in XLSX it is a blank cell.
 `field_masker` and `field_normalizer` leave NULL cells alone; `field_validator`
@@ -281,20 +282,22 @@ checks a NULL cell as an empty value, so `required` rejects it.
 **SQLite source column types.** A column keeps its declared type (`DECIMAL`,
 `BOOLEAN`, `DATE`, `DATETIME`, …), as in `--export`.
 
-**DECIMAL in the workspace.** SQLite has no exact decimal type, so only integer
-`DECIMAL` is held exactly:
+**DECIMAL in the workspace.** SQLite has no exact decimal type. Only whole
+values can be held exactly:
 
-| Column | Held as |
-|---|---|
-| scale 0, precision over 15 (e.g. `DECIMAL(19,0)`), any source | exact 64-bit integer |
-| no declared precision, `sqlite` source | exact if whole, otherwise a double |
-| everything else, including all fractional `DECIMAL` | a double |
+| Column | Whole values | Fractional values |
+|---|---|---|
+| any `DECIMAL`, `sqlite` source | exact 64-bit integer, as in SQLite itself | a double |
+| scale 0, precision over 15 (e.g. `DECIMAL(19,0)`), other sources | exact 64-bit integer | a double |
+| any other `DECIMAL`, other sources | a double | a double |
 
 **Known limitations.**
 
-- An exact column divides like an integer: `5 / 2` is `2`. Write `big / 2.0` or
-  `CAST(big AS REAL) / 2` for a fractional result. This also applies to
-  expressions over it, such as `SUM(big) / COUNT(*)`.
+- A column that holds whole values exactly divides them like an integer: `5 / 2`
+  is `2`. From a `sqlite` source this is every `DECIMAL` column, including money
+  such as `DECIMAL(12,2)`, where `5.00` is stored as `5`; SQLite does the same.
+  Write `amount / 2.0` or `CAST(amount AS REAL) / 2` for a fractional result.
+  This also applies to expressions over it, such as `SUM(amount) / COUNT(*)`.
 - `SUM` over an exact column stops with `integer overflow` when the total leaves
   the 64-bit range (about 9.2 × 10¹⁸). `TOTAL` returns an approximate sum
   instead.
