@@ -4,6 +4,8 @@ All notable changes to tdtp-framework are documented in this file.
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-11-30
+
 ### Fixed — pipelines compared SQLite-source columns as text
 
 **Check reports built from a `sqlite` source.** Its `DECIMAL`, `NUMERIC`,

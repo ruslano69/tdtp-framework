@@ -26,9 +26,13 @@ freeze buys. Noted here so the discrepancy is a decision, not a thing that
 slipped through. The freeze otherwise holds — read it as "no more of these
 after 1.26.0," not as license to keep adding capability.
 
+**Recorded exception: `workspace.cache` shipped in 1.27.0.** A new pipeline
+setting, off unless configured, measured before it was built in. It is why this
+release is a minor one and not a patch.
+
 ---
 
-## Current state — v1.26.7 (2026-11-10)
+## Current state — v1.27.0 (2026-11-30)
 
 ### Closed sprints
 
@@ -69,6 +73,7 @@ after 1.26.0," not as license to keep adding capability.
 | v1.26.5 | Fuzzing of the read side and its seven findings (kanzi block-prefix bomb, fast parser reading `<Data>` outside the root), strict UTF-8/XML text on write and read, `--fast` NULL |
 | v1.26.6 | MySQL TEXT round trip and CHAR/VARCHAR export lengths, TDTQL `IS NULL` on packet files, live MySQL/MSSQL/Oracle tests on CI |
 | v1.26.7 | `--mask` by runes (Cyrillic), masked columns retyped to `TEXT`, `FromXLSX` and `--sync` row escaping/parsing |
+| v1.27.0 | Pipelines: NULL, SQLite-source column types, large integer `DECIMAL`, XLSX output, `pre_export` on every output; TDTP sources loaded part by part, `workspace.cache`, faster in-memory filter and `ORDER BY` |
 
 **The v1.5 encryption redesign is done** — shipped in v1.18.0, 2026-07-22. Its
 ~290-line design writeup lived on in this file for a month after the fact, which
@@ -80,76 +85,6 @@ belongs in a plan any more.
 ---
 
 ## Open in 1.x
-
-### Next patch — compact and NULL review findings (2026-10-11)
-
-Target: the next 1.x patch after v1.26.6 (candidate v1.26.7). These are
-data-integrity and concurrency fixes in shared packages, so both CLI versions
-must be verified. No new flags or packet-format changes are needed.
-
-**Implemented in `codex/compact-null-integrity` (2026-10-11).** Local
-regressions, focused Linux race tests and live PostgreSQL/MySQL/MSSQL/Oracle
-18c/21c checks pass. Release remains pending merge and green PR CI.
-
-The review reproduced two failures despite green unit and live adapter suites:
-multipart compact changed a real empty string to the previous value; exporting
-the literal text `[NULL]` from a column with no SQL NULL produced JSON `null`.
-The warning-map regression also reproduced `concurrent map writes` on the
-parallel path before the fix.
-
-Implement in this order, with failing regression tests before each fix:
-
-1. **[x] P1 — isolate compact schemas between parts and clear rejected fixed fields.**
-   `Generator.GenerateReference` assigns the same `Schema.Fields` slice to all
-   parts. `ApplyCompactReport` mutates it, and excluding a field with an empty
-   value leaves an existing `Fixed=true` intact. Give each transformed part its
-   own field definitions; explicitly clear `Fixed` when a field is excluded.
-   Resolve requested names consistently before and after stripping `_`, so the
-   first part's rename cannot bypass later parts' checks. Audit other writers
-   of shared schema state used by the same parallel export path.
-
-   Regressions: generate several actual parts, with `Sales, ""` in a later
-   part; repeat with `dept` and `_dept`, empty values in the first and last
-   parts, pre-existing fixed fields, and compact tail on/off. Serialise, parse
-   and expand every part, then compare every cell with the source. Assert that
-   processing one part does not change another part's schema. Run the same
-   dataset through parallel file export and reassemble its output.
-
-2. **[x] P1 — preserve literal NULL-marker text even without SQL NULL.**
-   `DetectAndApply` currently chooses a collision-free marker only when a
-   sentinel occurs. A literal `[NULL]` alone leaves the marker undeclared,
-   so `NullMarkerOf` and downstream readers treat the text as NULL. Declare a
-   collision-free marker for raw text containing the legacy marker even when
-   no SQL NULL is present. Preserve the meaning of markers already declared
-   by parsed packets during merge/re-export; do not relabel existing NULLs as
-   text. Keep legacy undeclared-marker packets readable.
-
-   Regressions: `[NULL]` alone; `[NULL]`, `[NULL1]`, `[NULL2]` and `""` with
-   and without a sentinel; declared alternative markers; regeneration of a
-   parsed packet; and legacy undeclared markers. Verify JSON, CSV, XLSX,
-   `IS NULL` / `IS NOT NULL`, and export/import cell equality on SQLite and
-   live PostgreSQL, MySQL, MSSQL and Oracle. Include compact and compressed
-   packets so the same values remain distinct across transformations.
-
-3. **[x] P1 — synchronise compact warnings during parallel export.**
-   `compactProc` is shared by all workers in `parallelProcessAndWrite`;
-   lazy initialisation and reads/writes of `warned` are unsynchronised.
-   Protect state initialisation and warning deduplication with a mutex,
-   keeping the per-packet transformation parallel. Emit at most
-   one warning per excluded field for the whole export.
-
-   Regressions: concurrent processing of many independent parts that exclude
-   the same field and different fields; concurrent first use; captured warning
-   counts; and the real multipart file-export path. Run these with `-race`
-   on CI using a toolchain/platform that supports it, as well as checking cell
-   equality. Exercise the shared file/S3 worker path without requiring live S3.
-
-**Completion gate:** all new regressions fail on v1.26.6 and pass after the
-fixes; focused race tests are clean; existing core, processors, CLI, ETL,
-JSON and XLSX suites pass; live adapter tests pass without unexpected skips
-(Oracle 18c locally, 21c on CI); both CLI builds and help/version smoke checks
-pass. Update CHANGELOG with the reproduced before/after behaviour. Bump and
-tag the patch only after the fixes are merged and CI is green.
 
 ### Toward a stable 1.x — audit of 2026-10-10
 
@@ -184,8 +119,8 @@ The remaining gaps below are all inside the freeze table.
 - **Known defects:**
   MSSQL import drops sub-second precision; `\n` in the columnar arena; the
   kanzi decompression limit untested at full scale; Access `DECIMAL` unverified.
-- **SQLite raw queries type `NUMERIC`/`DATE` columns as `TEXT`**
-  (`convertSQLiteTypeToTDTP`), so pipeline sources lose those types.
+- **Computed pipeline columns (`SUM`, `COUNT`, `AVG`) are typed `TEXT`**, so
+  XLSX stores them as text.
 - **Untested packages:** `pkg/storage`, `pkg/cliconfig`, `pkg/resultlog`,
   `pkg/adapters/access`, and the `tdtp-license`, `tdtp-validate`, `tdtp-svg`,
   `tdtp-constraints-probe` tools.
