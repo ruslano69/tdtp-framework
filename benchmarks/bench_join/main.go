@@ -109,30 +109,48 @@ func bulkInsert(ctx context.Context, db *sql.DB, table string, schema packet.Sch
 	if len(rows) == 0 {
 		return nil
 	}
-	cols := make([]string, len(schema.Fields))
+	ncols := len(schema.Fields)
+	cols := make([]string, ncols)
 	for i, f := range schema.Fields {
 		cols[i] = `"` + f.Name + `"`
 	}
-	ph := strings.Repeat("?,", len(cols))
-	ph = ph[:len(ph)-1]
-	stmt, err := db.PrepareContext(ctx, fmt.Sprintf("INSERT INTO %q (%s) VALUES (%s)", table, strings.Join(cols, ","), ph))
+	ph := "(" + strings.Repeat("?,", ncols)[:ncols*2-1] + ")"
+	q := fmt.Sprintf("INSERT INTO %q (%s) VALUES %s", table, strings.Join(cols, ","), ph)
+
+	// Prepared statement + explicit transaction: parse once, commit once.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	stmt, err := tx.PrepareContext(ctx, q)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
 
-	args := make([]any, len(cols))
+	args := make([]any, ncols)
 	for _, row := range rows {
-		for i, v := range row {
-			if i < len(args) {
-				args[i] = v
+		for i := 0; i < ncols; i++ {
+			if i < len(row) {
+				args[i] = row[i]
+			} else {
+				args[i] = nil
 			}
 		}
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return err
 		}
 	}
-	return nil
+
+	committed = true
+	return tx.Commit()
 }
 
 // ---- Scenario 1: TDTP round-trip + SQLite :memory: JOIN --------------------
