@@ -4,6 +4,24 @@ All notable changes to tdtp-framework are documented in this file.
 
 ## [Unreleased]
 
+## [1.27.1] - 2026-12-16
+
+### Fixed — a misspelt masked field published open data
+
+A `field_masker` field, or a `--mask` name, that was not in the data was skipped
+and the run succeeded. It now fails the run. In a pipeline, `strict: false` keeps
+the old behaviour; `mask` rules from the config file are unchanged.
+
+### Fixed — masked columns kept their type in pipeline output
+
+A pipeline `field_masker` on an `INTEGER`, `DECIMAL`, `DATE` or `UUID` column left
+that type in the schema, so the packet did not match its own values. Masked
+columns are now `TEXT`, as with `--export --mask`.
+
+### Added — mask patterns `initials`, `hash`, `blank`
+
+`hash` is keyed with `TDTP_MASK_SALT`.
+
 ## [1.27.0] - 2026-11-30
 
 ### Fixed — pipelines compared SQLite-source columns as text

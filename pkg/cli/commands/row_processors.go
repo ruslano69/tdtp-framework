@@ -49,7 +49,8 @@ func (pm *RowProcessors) AddMaskProcessor(maskFields string) error { //nolint:un
 	}
 
 	if len(fieldsToMask) > 0 {
-		masker := processors.NewFieldMasker(fieldsToMask)
+		// Поля названы в командной строке для этой выгрузки: отсутствие любого — ошибка.
+		masker := processors.NewFieldMasker(fieldsToMask).Strict()
 		pm.chain.Add(masker)
 		pm.maskers = append(pm.maskers, masker)
 		if !QuietOutput() {
@@ -174,7 +175,8 @@ func (pm *RowProcessors) AddMaskRules(rules []cliconfig.MaskRule) error {
 		pattern := processors.MaskPattern(strings.TrimSpace(r.Strategy))
 		switch pattern {
 		case processors.MaskPartial, processors.MaskMiddle,
-			processors.MaskStars, processors.MaskFirst2Last2:
+			processors.MaskStars, processors.MaskFirst2Last2,
+			processors.MaskInitials, processors.MaskHash, processors.MaskBlank:
 			// honored as written
 		default:
 			pattern = detectMaskPattern(field)

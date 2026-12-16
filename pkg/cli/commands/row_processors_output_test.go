@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ruslano69/tdtp-framework/pkg/cliconfig"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 )
 
@@ -111,7 +112,8 @@ func TestRowProcessors_MaskHonoursEscapedPipe(t *testing.T) {
 // included: the chain re-joins every row now.
 func TestRowProcessors_UntouchedRowsRoundTrip(t *testing.T) {
 	pm := NewRowProcessors()
-	if err := pm.AddMaskProcessor("no_such_column"); err != nil {
+	// Правила из конфига общие для всех таблиц: отсутствующее поле они пропускают.
+	if err := pm.AddMaskRules([]cliconfig.MaskRule{{Field: "no_such_column"}}); err != nil {
 		t.Fatal(err)
 	}
 	pkt := processorPacket(t, []string{"a", "b"}, [][]string{{`x|y`, `back\slash`}, {"", "plain"}})
@@ -127,5 +129,18 @@ func TestRowProcessors_UntouchedRowsRoundTrip(t *testing.T) {
 		if r.Value != before[i] {
 			t.Errorf("row %d: %q → %q", i, before[i], r.Value)
 		}
+	}
+}
+
+// Имя из --mask названо для этой выгрузки: опечатка не должна выпускать открытые данные.
+func TestRowProcessors_MaskUnknownFieldFails(t *testing.T) {
+	pm := NewRowProcessors()
+	if err := pm.AddMaskProcessor("emial"); err != nil {
+		t.Fatal(err)
+	}
+	pkt := processorPacket(t, []string{"email"}, [][]string{{"ivan.petrov@mail.ru"}})
+	err := pm.ProcessPacket(context.Background(), pkt)
+	if err == nil || !strings.Contains(err.Error(), "emial") {
+		t.Fatalf("want an error naming the field, got %v", err)
 	}
 }

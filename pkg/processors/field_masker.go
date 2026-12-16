@@ -2,9 +2,16 @@ package processors
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
@@ -25,6 +32,13 @@ const (
 	MaskStars MaskPattern = "stars"
 	// MaskFirst2Last2 показывает только первые 2 и последние 2 символа (1234 5678 → 12** **78)
 	MaskFirst2Last2 MaskPattern = "first2_last2"
+	// MaskInitials оставляет первую букву первого слова и инициалы остальных (Petrenko Ivan → P*** I.)
+	MaskInitials MaskPattern = "initials"
+	// MaskHash заменяет значение стабильным псевдонимом (HMAC-SHA256 с солью из $TDTP_MASK_SALT;
+	// без неё соль случайна на время процесса, и псевдонимы между запусками не совпадают)
+	MaskHash MaskPattern = "hash"
+	// MaskBlank очищает значение
+	MaskBlank MaskPattern = "blank"
 )
 
 // FieldMasker маскирует чувствительные данные в указанных полях
@@ -32,6 +46,8 @@ const (
 type FieldMasker struct {
 	name         string
 	fieldsToMask map[string]MaskPattern // field_name -> mask_pattern
+	strict       bool                   // отсутствие поля в схеме — ошибка, а не пропуск
+	salt         []byte                 // ключ для MaskHash
 
 	// Предкомпилированные регулярные выражения
 	emailRegex    *regexp.Regexp
@@ -44,10 +60,53 @@ func NewFieldMasker(fieldsToMask map[string]MaskPattern) *FieldMasker {
 	return &FieldMasker{
 		name:          "field_masker",
 		fieldsToMask:  fieldsToMask,
+		salt:          maskSalt(),
 		emailRegex:    regexp.MustCompile(`^([a-zA-Z0-9._%+-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})$`),
 		phoneRegex:    regexp.MustCompile(`^(\+?\d{1,3})?[\s.-]?\(?\d{2,4}\)?[\s.-]?\d{2,4}[\s.-]?\d{2,4}[\s.-]?\d{0,4}$`),
 		passportRegex: regexp.MustCompile(`^(\d{4})\s*(\d{6})$`),
 	}
+}
+
+// processSalt — соль на время процесса: части одного пакета и повторные цепочки дают одинаковые псевдонимы.
+var processSalt = sync.OnceValue(func() []byte {
+	salt := make([]byte, 32)
+	_, _ = rand.Read(salt) // crypto/rand.Read не возвращает ошибку (Go 1.24+)
+	return salt
+})
+
+func maskSalt() []byte {
+	if s := os.Getenv("TDTP_MASK_SALT"); s != "" {
+		return []byte(s)
+	}
+	return processSalt()
+}
+
+// Strict делает отсутствие любого из полей в схеме ошибкой: опечатка в имени не должна
+// превращаться в выгрузку открытых данных.
+func (m *FieldMasker) Strict() *FieldMasker {
+	m.strict = true
+	return m
+}
+
+func (m *FieldMasker) checkFields(schema packet.Schema) error {
+	present := make(map[string]bool, len(schema.Fields))
+	names := make([]string, len(schema.Fields))
+	for i, f := range schema.Fields {
+		present[f.Name] = true
+		names[i] = f.Name
+	}
+	var missing []string
+	for name := range m.fieldsToMask {
+		if !present[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	slices.Sort(missing)
+	return fmt.Errorf("mask: no such field(s) in the result: %s (available: %s)",
+		strings.Join(missing, ", "), strings.Join(names, ", "))
 }
 
 // Name возвращает имя процессора
@@ -88,6 +147,11 @@ func (m *FieldMasker) TransformSchema(schema packet.Schema) packet.Schema {
 func (m *FieldMasker) Process(ctx context.Context, data [][]string, schema packet.Schema) ([][]string, error) {
 	if len(m.fieldsToMask) == 0 {
 		return data, nil
+	}
+	if m.strict {
+		if err := m.checkFields(schema); err != nil {
+			return nil, err
+		}
 	}
 
 	// Находим индексы колонок, которые нужно маскировать
@@ -131,6 +195,14 @@ func (m *FieldMasker) maskValue(value string, pattern MaskPattern) string {
 		return m.maskStars(value)
 	case MaskFirst2Last2:
 		return m.maskFirst2Last2(value)
+	case MaskInitials:
+		return maskInitials(value)
+	case MaskHash:
+		mac := hmac.New(sha256.New, m.salt)
+		mac.Write([]byte(value))
+		return "id-" + hex.EncodeToString(mac.Sum(nil))[:12]
+	case MaskBlank:
+		return ""
 	default:
 		return m.maskStars(value)
 	}
@@ -248,6 +320,22 @@ func (m *FieldMasker) maskFirst2Last2(value string) string {
 	return string(masked)
 }
 
+func maskInitials(value string) string {
+	words := strings.Fields(value)
+	if len(words) == 0 {
+		return "***"
+	}
+	for i, w := range words {
+		first := string([]rune(w)[0])
+		if i == 0 {
+			words[i] = first + "***"
+		} else {
+			words[i] = first + "."
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 // NewFieldMaskerFromConfig создает FieldMasker из конфигурации
 func NewFieldMaskerFromConfig(params map[string]any) (*FieldMasker, error) {
 	fieldsToMask := make(map[string]MaskPattern)
@@ -261,12 +349,17 @@ func NewFieldMaskerFromConfig(params map[string]any) (*FieldMasker, error) {
 		pattern := MaskPattern(fmt.Sprintf("%v", patternStr))
 		// Валидация паттерна
 		switch pattern {
-		case MaskPartial, MaskMiddle, MaskStars, MaskFirst2Last2:
+		case MaskPartial, MaskMiddle, MaskStars, MaskFirst2Last2, MaskInitials, MaskHash, MaskBlank:
 			fieldsToMask[fieldName] = pattern
 		default:
 			return nil, fmt.Errorf("invalid mask pattern '%s' for field '%s'", pattern, fieldName)
 		}
 	}
 
-	return NewFieldMasker(fieldsToMask), nil
+	masker := NewFieldMasker(fieldsToMask)
+	// Из конфигурации маскировщик строгий: опечатка в имени поля иначе выпускает открытые данные.
+	if strict, set := params["strict"].(bool); strict || !set {
+		masker.Strict()
+	}
+	return masker, nil
 }
