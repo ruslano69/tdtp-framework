@@ -14,16 +14,17 @@ Reference for `tdtpcli --pipeline`.
 
 1. [Overview](#overview)
 2. [Configuration reference](#configuration-reference)
-3. [XLSX output limits](#xlsx-output-limits)
-4. [Workspace cache](#workspace-cache)
-5. [Pipeline variables](#pipeline-variables)
-6. [Scenario 1: two TDTP sources, joined](#scenario-1-two-tdtp-sources-joined)
-7. [Scenario 2: PostgreSQL to TDTP](#scenario-2-postgresql-to-tdtp)
-8. [Scenario 3: encrypted output through xZMercury](#scenario-3-encrypted-output-through-xzmercury)
-9. [Scenario 4: Redis orchestration](#scenario-4-redis-orchestration)
-10. [Scenario 5: graceful degradation](#scenario-5-graceful-degradation)
-11. [Pipeline CLI flags](#pipeline-cli-flags)
-12. [Exit codes](#exit-codes)
+3. [Masking the output](#masking-the-output)
+4. [XLSX output limits](#xlsx-output-limits)
+5. [Workspace cache](#workspace-cache)
+6. [Pipeline variables](#pipeline-variables)
+7. [Scenario 1: two TDTP sources, joined](#scenario-1-two-tdtp-sources-joined)
+8. [Scenario 2: PostgreSQL to TDTP](#scenario-2-postgresql-to-tdtp)
+9. [Scenario 3: encrypted output through xZMercury](#scenario-3-encrypted-output-through-xzmercury)
+10. [Scenario 4: Redis orchestration](#scenario-4-redis-orchestration)
+11. [Scenario 5: graceful degradation](#scenario-5-graceful-degradation)
+12. [Pipeline CLI flags](#pipeline-cli-flags)
+13. [Exit codes](#exit-codes)
 
 ---
 
@@ -333,6 +334,38 @@ embedded newlines, UTF-8 (with optional BOM), and Windows-1251. Invalid CSV
 structure, header mismatches, and invalid UTF-8 stop the source. See
 the [practical CSV validation case](../examples/pfu-csv/README.md) for a
 reproducible date-and-duration validation example.
+
+---
+
+## Masking the output
+
+```yaml
+processors:
+  pre_export:
+    - type: field_masker
+      params:
+        fields:                  # result column: pattern
+          full_name: initials    # "Petrenko Ivan" -> "P*** I."
+          tax_id: hash           # stable pseudonym
+          phone: partial
+```
+
+Masking changes only what is written out. Sources, `transform.sql` (filters,
+joins, aggregates, ordering) and the workspace see the full values. It applies to
+every output type.
+
+- A masked column is declared `TEXT`, because a mask is not a valid number, date
+  or UUID. NULL cells stay NULL.
+- Names are the result columns, exact case. A name missing from the result stops
+  the export, so a typo cannot publish open data. `strict: false` under `params`
+  skips missing names instead.
+- Patterns: `partial`, `middle`, `stars`, `first2_last2`, `initials`, `hash`,
+  `blank`.
+- `hash` is HMAC-SHA256 keyed with `TDTP_MASK_SALT`. Without the variable the key
+  is random for each run, and pseudonyms do not match between runs.
+- Only listed columns are masked. Pipeline variables are recorded in the output
+  packet as PipelineContext: do not pass personal data as `@name=value` to a
+  masked pipeline.
 
 ---
 

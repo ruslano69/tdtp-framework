@@ -167,6 +167,9 @@ func (e *Exporter) applyPreExport(ctx context.Context, pkt *packet.DataPacket) e
 	// вывел бы исходные строки мимо всей цепочки, и поправляет RecordsInPart —
 	// валидатор в режиме filter удаляет строки, и заголовок иначе врёт.
 	pkt.SetRows(processed)
+	// Замаскированная колонка перестаёт быть INTEGER/DATE/UUID/VARCHAR(n): без смены типа на TEXT
+	// пакет не соответствует своей схеме, и импорт или XLSX на нём ломаются.
+	pkt.Schema = e.preExportChain.TransformSchema(pkt.Schema)
 	return nil
 }
 

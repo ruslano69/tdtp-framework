@@ -37,6 +37,22 @@ func (c *Chain) Process(ctx context.Context, data [][]string, schema packet.Sche
 	return result, nil
 }
 
+// SchemaTransformer — процессор, меняющий не только значения, но и описание колонок.
+type SchemaTransformer interface {
+	TransformSchema(schema packet.Schema) packet.Schema
+}
+
+// TransformSchema применяет изменения схемы всех процессоров цепочки. Вызывается после Process:
+// сами процессоры работают по исходным типам (по ним, например, распознаётся NULL).
+func (c *Chain) TransformSchema(schema packet.Schema) packet.Schema {
+	for _, proc := range c.processors {
+		if t, ok := proc.(SchemaTransformer); ok {
+			schema = t.TransformSchema(schema)
+		}
+	}
+	return schema
+}
+
 // Add добавляет процессор в цепочку
 func (c *Chain) Add(processor Processor) {
 	c.processors = append(c.processors, processor)
