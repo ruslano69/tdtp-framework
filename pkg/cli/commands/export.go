@@ -833,18 +833,40 @@ func compressPacketDataWithDelta(pkt *packet.DataPacket, level int, algo string,
 
 	wireAlgo := algo
 	if delta && pkt.Data.Layout == packet.LayoutColumns {
-		if prepared, ok := packet.EncodeColumnDeltas(pkt.Schema, rows); ok {
+		best := len(compressed)
+		var chosen string
+		try := func(prepared []string) error {
 			candidate, _, err := processors.CompressDataForTdtpAlgo(prepared, algo, level)
 			if err != nil {
 				return err
 			}
 			// The mode map is in candidate. Count the longer XML attribute too.
-			if len(candidate)+len(packet.ColumnDeltaV1Suffix) < len(compressed) {
-				compressed = candidate
-				wireAlgo += packet.ColumnDeltaV1Suffix
-				stats.CompressedSize = len(compressed)
-				stats.Ratio = float64(stats.OriginalSize) / float64(stats.CompressedSize)
+			if len(candidate)+len(packet.ColumnDeltaV1Suffix) < best {
+				best = len(candidate) + len(packet.ColumnDeltaV1Suffix)
+				chosen = candidate
 			}
+			return nil
+		}
+		if prepared, ok := packet.EncodeColumnDeltas(pkt.Schema, rows); ok {
+			if err := try(prepared); err != nil {
+				return err
+			}
+			// A date/time column helps only when the values run roughly in order;
+			// when the full encoding has one, also try integers alone and keep
+			// whichever compresses smaller.
+			if strings.Contains(prepared[0], "2") {
+				if ints, ok := packet.EncodeIntegerColumnDeltas(pkt.Schema, rows); ok {
+					if err := try(ints); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if chosen != "" {
+			compressed = chosen
+			wireAlgo += packet.ColumnDeltaV1Suffix
+			stats.CompressedSize = len(compressed)
+			stats.Ratio = float64(stats.OriginalSize) / float64(stats.CompressedSize)
 		}
 	}
 

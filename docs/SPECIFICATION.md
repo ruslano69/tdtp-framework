@@ -516,7 +516,8 @@ character per Schema field in schema order. `0` means the column uses
 standard escaped column values. `1` means a signed integer column, encoded
 as pipe-separated canonical decimal int64 tokens: the first is the
 absolute first value, each subsequent token is the current value minus
-the preceding one. Each part starts independently.
+the preceding one. `2` means a date/time column (described below). Each part
+starts independently.
 
 Mode `1` is allowed only for a field whose Schema type is `INTEGER` or `INT`,
 that is not `fixed`, and that has no `SpecialValues`; a writer must use `0`
@@ -527,9 +528,36 @@ byte; a column that has a non-canonical value, whose deltas would overflow
 int64, or whose encoded form is not shorter than the original, is written
 with mode `0`. Mode `1` also requires
 `RecordsInPart` of at least 2 (a one-row column has no deltas to store).
-At least one field must use mode `1`; a packet whose modes are all `0` must
+At least one field must use mode `1` or `2`; a packet whose modes are all `0` must
 use the plain `zstd` or `kanzi` form instead. Reject malformed modes,
 overflow, and value counts inconsistent with `RecordsInPart`.
+
+Mode `2` is the same idea for a field of type `DATE`, `DATETIME` or
+`TIMESTAMP` that is not `fixed` and has no `SpecialValues`. The column entry
+is a layout token, then the same pipe-separated canonical int64 tokens
+(first absolute, then differences). The layout token has no `|` and is `D`
+(a `YYYY-MM-DD` date, counted in days since 1970-01-01) or `<sep><frac><suffix>`
+for a timestamp counted since 1970-01-01 00:00:00 of its own calendar, where:
+
+- `sep` is `S` (a space) or `T` between the date and the time;
+- `frac` is one digit `0`–`6` (exactly that many fraction digits on every
+  value) or `N` (RFC3339Nano style: up to 6 digits, trailing zeros removed, no
+  `.` when the fraction is zero), and the integer counts units of 10^-frac
+  seconds (10^-6 for `N`);
+- `suffix` is empty, `Z` or a signed offset `±HH:MM`, the same on every value.
+
+No time zone conversion is made: the clock fields are read as written, so
+the offset is only text to be restored. Every value must match the layout and
+re-print to the identical text; invalid dates and times (`02-30`, hour `24`,
+second `60`), years outside 0001–9999, more than 6 fraction digits, an empty
+cell or any variation in separator or suffix keep the whole column in mode
+`0`. A reader must reject a layout that does not fit the field type, a value
+count other than `RecordsInPart`, overflow, and a decoded value outside
+years 0001–9999. The layout token costs a few bytes per part. A writer may
+also choose to keep a date/time column in mode `0` even when it could be
+encoded, because a column that is not roughly ordered can compress worse as
+numbers than as text; the reference writer compares the packet with and
+without mode `2` and keeps the smaller.
 
 A writer keeps the plain form for a part unless the delta form is smaller
 after compression, including the longer `compression` attribute, so parts of

@@ -15,6 +15,11 @@ All notable changes to tdtp-framework are documented in this file.
 - Update readers to 1.28.0 before enabling the flag on exporters. Only
   packets that actually selected the new encoding require the update.
   Row-major exports and the TDTP root protocol version are unchanged.
+- Date and time columns (`DATE`, `DATETIME`, `TIMESTAMP`) are stored as numbers
+  too (mode `2`): days or fractions of a second since 1970 with the same
+  differences, only when every value prints back byte for byte. On 50 000
+  timestamped events this saved a further 17–35% on top of the integer delta
+  (zstd and kanzi). The writer compares the packet with and without it.
 - `tdtpcli_v2 export` takes the same flag; a test now compares every flag v1
   reads per command against its v2 counterpart.
 - See [when to use it and how to test it](docs/USER_GUIDE.md#delta-preprocessing-for-columnar-exports).

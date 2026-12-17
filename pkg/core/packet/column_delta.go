@@ -17,6 +17,17 @@ const ColumnDeltaV1Suffix = "-col-delta-v1"
 // for compression. Each packet stores its own first value for each converted
 // column. Unsupported or noncanonical columns are kept byte-for-byte.
 func EncodeColumnDeltas(schema Schema, cols []string) ([]string, bool) {
+	return encodeColumnDeltas(schema, cols, true)
+}
+
+// EncodeIntegerColumnDeltas is EncodeColumnDeltas limited to integer columns
+// (mode 1). A writer compares it with the full encoding, because a date/time
+// column that does not run in order can compress worse as numbers than as text.
+func EncodeIntegerColumnDeltas(schema Schema, cols []string) ([]string, bool) {
+	return encodeColumnDeltas(schema, cols, false)
+}
+
+func encodeColumnDeltas(schema Schema, cols []string, withTime bool) ([]string, bool) {
 	if len(cols) != len(schema.Fields) {
 		return nil, false
 	}
@@ -25,11 +36,16 @@ func EncodeColumnDeltas(schema Schema, cols []string) ([]string, bool) {
 	changed := false
 	for i, raw := range cols {
 		modes[i], out[i+1] = '0', raw
-		if !deltaIntegerField(schema.Fields[i]) {
+		if deltaIntegerField(schema.Fields[i]) {
+			if encoded, ok := encodeDeltaColumn(raw); ok {
+				modes[i], out[i+1], changed = '1', encoded, true
+			}
 			continue
 		}
-		if encoded, ok := encodeDeltaColumn(raw); ok {
-			modes[i], out[i+1], changed = '1', encoded, true
+		if date, ts := dateTimeField(schema.Fields[i]); withTime && (date || ts) {
+			if encoded, ok := encodeDateTimeColumn(raw, schema.Fields[i]); ok {
+				modes[i], out[i+1], changed = '2', encoded, true
+			}
 		}
 	}
 	out[0] = string(modes)
@@ -83,6 +99,12 @@ func restoreColumnDeltas(schema Schema, cols []string, records int) ([]string, e
 		case mode == '0':
 		case mode == '1' && records >= 2 && deltaIntegerField(schema.Fields[i]):
 			raw, err := decodeDeltaColumn(out[i], records)
+			if err != nil {
+				return nil, fmt.Errorf("column delta: field %q: %w", schema.Fields[i].Name, err)
+			}
+			out[i], changed = raw, true
+		case mode == '2' && records >= 2:
+			raw, err := decodeDateTimeColumn(out[i], records, schema.Fields[i])
 			if err != nil {
 				return nil, fmt.Errorf("column delta: field %q: %w", schema.Fields[i].Name, err)
 			}
