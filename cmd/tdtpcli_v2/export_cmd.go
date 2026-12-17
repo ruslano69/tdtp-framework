@@ -29,6 +29,7 @@ type exportCommand struct {
 	mercuryURL       string
 	mercuryCaller    string
 	columnar         bool
+	columnDelta      bool
 	readonly         bool
 	fast             bool
 	stream           bool
@@ -59,6 +60,7 @@ self-describing packet (schema + rows + query context). Needs --config.`
 	fs.BoolVar(&c.integrity, "integrity", false, "stamp v1.4 xxh3 hashes")
 	fs.StringVar(&c.mercuryURL, "mercury-url", "", "register hashes in xZMercury (else local only)")
 	fs.BoolVar(&c.columnar, "columnar", false, "column-major Data layout")
+	fs.BoolVar(&c.columnDelta, "column-delta", false, "optional integer delta preprocessing for compressed --columnar exports (readers need 1.28.0+)")
 	fs.BoolVar(&c.readonly, "readonly-fields", false, "include read-only (computed/identity) columns")
 	fs.BoolVar(&c.fast, "fast", false, "skip SpecialValues detection for speed")
 	fs.BoolVar(&c.stream, "stream", false, "[BETA] stream the export part by part instead of loading the whole table (requires --output, no S3)")
@@ -174,6 +176,7 @@ func (c *exportCommand) Run(ctx context.Context, d *Deps, out Output, args []str
 		ReadOnlyFields:   c.readonly,
 		Fast:             c.fast,
 		Columnar:         c.columnar,
+		ColumnDelta:      c.columnDelta,
 		Stream:           c.stream,
 		PacketSizeMB:     c.packetSize,
 		FallbackRowLimit: c.fallbackRowLimit,

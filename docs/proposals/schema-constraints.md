@@ -235,7 +235,8 @@ some are fuzzier than their source (`_CI_` patterns, untrusted CHECKs).
   `check-integrity` of `test` — both *verify*. This option *carries*.
   Nor is there anything to verify at export time: the rows already passed
   the source's own CHECKs.
-- **v2 only.** 1.x is frozen for new flags; new behaviour lands in v2.
+- **v2 first.** The 1.x freeze is lifted (see `TODO_NEXT.md`), but this proposal
+  changes the schema contract, so it lands in v2 unless agreed otherwise.
 
 **Import recreates only under `--strict-schema`.** That flag already means
 "reproduce the source schema, and fail loudly where the data does not fit

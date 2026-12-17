@@ -53,6 +53,11 @@ config also works.
   gives deterministic row ordering. `to-json` and `validate` are new commands.
 - `export` honors an explicitly supplied compression flag over the config;
   an omitted flag leaves the config setting in effect.
+- Flags that moved with their command: `--list-views` is `list --views`,
+  `--merge-strategy X` is `merge --strategy X`, `--create-config-*` is
+  `init-config`. `export --column-delta` (1.28.0) is present in v2 with the
+  same rules. A test (`v1_flag_parity_test.go`) reads v1's per-command flag
+  table and fails if a v1 flag has no v2 counterpart.
 - `--enc13` is absent. Use supported `--enc` and integrity options for new
   workflows. `--translit` on XLSX export and conversion is applied in v2;
   v1 accepted it without transforming field names.

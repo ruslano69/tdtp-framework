@@ -35,6 +35,7 @@ type ExportOptions struct {
 	EnableChecksum   bool   // Add XXH3 checksum for data integrity verification
 	ReadOnlyFields   bool   // Include read-only fields (timestamp, computed, identity)
 	Fast             bool   // Skip SpecialValues detection for maximum export speed
+	ColumnDelta      bool   // Opt-in experimental delta transform for compressed columns
 	Columnar         bool   // Write Data column-major (layout="columns")
 	Stream           bool   // Потоковый экспорт (см. streamExportTable)
 	PacketSizeMB     int    // --packet-size: размер одной части в МБ (0 = умолчание ~1.9 МБ)
@@ -97,11 +98,12 @@ type compressProc struct {
 	level    int
 	checksum bool
 	columnar bool
+	delta    bool
 }
 
 func (p *compressProc) Name() string { return "compress" }
 func (p *compressProc) ProcessPacket(_ context.Context, pkt *packet.DataPacket) error {
-	return compressPacketData(pkt, p.level, p.algo, p.checksum, p.columnar)
+	return compressPacketDataWithDelta(pkt, p.level, p.algo, p.checksum, p.columnar, p.delta)
 }
 
 // integrityProc computes TDTP v1.4 xxh3_128 integrity hashes and optionally
@@ -239,6 +241,12 @@ func (p *integrityProc) ProcessPacket(ctx context.Context, pkt *packet.DataPacke
 
 // ExportTable exports a table to TDTP XML file
 func ExportTable(ctx context.Context, config *adapters.Config, opts ExportOptions) error {
+	if opts.ColumnDelta && (!opts.Columnar || !opts.Compress) {
+		return fmt.Errorf("--column-delta requires --columnar and compression")
+	}
+	if opts.ColumnDelta && opts.CompressAlgo != "" && opts.CompressAlgo != processors.AlgoZstd && opts.CompressAlgo != processors.AlgoKanzi {
+		return fmt.Errorf("--column-delta requires zstd or kanzi")
+	}
 	// Create adapter
 	adapter, err := adapters.New(ctx, *config)
 	if err != nil {
@@ -779,6 +787,10 @@ func generatePacketFilename(baseFile string, n, total int) string {
 // compressPacketData compresses the Data section of a packet using the specified algorithm.
 // and optionally generates XXH3 checksum for data integrity verification
 func compressPacketData(pkt *packet.DataPacket, level int, algo string, enableChecksum, columnar bool) error {
+	return compressPacketDataWithDelta(pkt, level, algo, enableChecksum, columnar, false)
+}
+
+func compressPacketDataWithDelta(pkt *packet.DataPacket, level int, algo string, enableChecksum, columnar, delta bool) error {
 	// Materialize rawRows (GenerateReference fast-path) before compression.
 	// MaterializeRows() очищает rawRows — иначе writePacketTo пишет fast-path вместо сжатых данных.
 	pkt.MaterializeRows()
@@ -819,6 +831,23 @@ func compressPacketData(pkt *packet.DataPacket, level int, algo string, enableCh
 		return err
 	}
 
+	wireAlgo := algo
+	if delta && pkt.Data.Layout == packet.LayoutColumns {
+		if prepared, ok := packet.EncodeColumnDeltas(pkt.Schema, rows); ok {
+			candidate, _, err := processors.CompressDataForTdtpAlgo(prepared, algo, level)
+			if err != nil {
+				return err
+			}
+			// The mode map is in candidate. Count the longer XML attribute too.
+			if len(candidate)+len(packet.ColumnDeltaV1Suffix) < len(compressed) {
+				compressed = candidate
+				wireAlgo += packet.ColumnDeltaV1Suffix
+				stats.CompressedSize = len(compressed)
+				stats.Ratio = float64(stats.OriginalSize) / float64(stats.CompressedSize)
+			}
+		}
+	}
+
 	// Generate checksum if enabled (hash compressed Base64 data for efficiency)
 	if enableChecksum {
 		checksum := processors.ComputeChecksum([]byte(compressed))
@@ -826,7 +855,7 @@ func compressPacketData(pkt *packet.DataPacket, level int, algo string, enableCh
 	}
 
 	// Update packet with compressed data
-	pkt.Data.Compression = algo
+	pkt.Data.Compression = wireAlgo
 	pkt.Data.Rows = []packet.Row{{Value: compressed}}
 
 	// Compression is a v1.2 feature — stamp the version so the packet
@@ -927,7 +956,7 @@ func buildExportChain(schema packet.Schema, opts ExportOptions) (*processors.Pac
 	if opts.Compress {
 		fmt.Printf("Compressing data (algo: %s, level %d)...\n", opts.CompressAlgo, opts.CompressLevel)
 		steps[transform.StageCompress] = &compressProc{algo: opts.CompressAlgo, level: opts.CompressLevel,
-			checksum: opts.EnableChecksum, columnar: opts.Columnar}
+			checksum: opts.EnableChecksum, columnar: opts.Columnar, delta: opts.ColumnDelta}
 	}
 
 	if opts.Columnar {
