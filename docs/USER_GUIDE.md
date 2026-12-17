@@ -1386,6 +1386,39 @@ them is simply passed through.
 
 ---
 
+#### Delta preprocessing for columnar exports
+
+Use `--column-delta` with `--export`, `--columnar`, and compression
+(Zstd or Kanzi). With `--stream`, keep its usual restrictions; do not
+add `--order-by` unless the chosen export mode supports it.
+
+Best candidates are large exports with regular integer sequences in the
+existing row order: increasing IDs, integer timestamps, or slowly changing
+counters. For a non-streaming export, use a deterministic `--order-by`
+when that order already suits the consumer. The flag itself never sorts.
+Dates stored as DATE/DATETIME, decimals, text, and noncanonical integer
+columns are not transformed.
+
+Leave it off for random IDs, text-heavy exports without useful integer
+columns, or latency-sensitive runs where trying a second compression
+would cost more than the bandwidth saved. Test on your own data: compare
+the total output size and export time for both modes, using the same
+query, order, compressor, level and packet size.
+
+```bash
+tdtpcli --export events --order-by 'id ASC' --columnar --compress --integrity --output baseline.xml
+tdtpcli --export events --order-by 'id ASC' --columnar --compress --column-delta --integrity --output delta.xml
+tdtpcli --test baseline.xml
+tdtpcli --test delta.xml
+```
+
+The delta variant is selected independently for each part only when the
+compressed payload plus its format marker is smaller. On reading, no
+extra flag is needed. Upgrade receivers first: only packets marked
+`zstd-col-delta-v1` or `kanzi-col-delta-v1` require 1.28.0 or another
+reader that supports that encoding. If a receiver cannot be upgraded,
+leave the export flag off. Normal packets remain compatible.
+
 ### Other flags
 
 | Flag | Purpose |
@@ -2260,6 +2293,9 @@ tdtpcli --export operations_log --compress --compress-algo kanzi --compress-leve
 
 # Export with compression + XXH3 integrity checksum
 tdtpcli --export orders --compress --hash --output orders.xml
+
+# Try integer deltas in a compressed, ordered columnar export (1.28.0+)
+tdtpcli --export events --order-by 'id ASC' --columnar --compress --column-delta --integrity --output events.xml
 
 # Archive-quality: kanzi max + checksum + large packet for broker
 tdtpcli --export payroll --compress --compress-algo kanzi --compress-level 7 --hash --packet-size 8 --output archive.xml

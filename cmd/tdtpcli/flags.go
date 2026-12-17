@@ -102,12 +102,13 @@ type Flags struct {
 	Compress         *bool
 	CompressLevel    *int
 	CompressAlgo     *string // Алгоритм сжатия: "zstd" (по умолчанию) или "kanzi"
-	Columnar         *bool   // Колоночная раскладка Data (layout="columns")
-	Stream           *bool   // Потоковый экспорт: не держать таблицу в памяти
-	Hash             *bool   // Add XXH3 checksum for data integrity verification
-	PacketSize       *int    // Packet size in MB for --export and --to-broker (0 = built-in default ~1.9MB)
-	Fast             *bool   // Skip SpecialValues detection (no NULL/NaN/Inf markers) for maximum export speed
-	FallbackRowLimit *int64  // Max rows for in-memory fallback when SQL pushdown fails (0 = unlimited)
+	ColumnDelta      *bool
+	Columnar         *bool  // Колоночная раскладка Data (layout="columns")
+	Stream           *bool  // Потоковый экспорт: не держать таблицу в памяти
+	Hash             *bool  // Add XXH3 checksum for data integrity verification
+	PacketSize       *int   // Packet size in MB for --export and --to-broker (0 = built-in default ~1.9MB)
+	Fast             *bool  // Skip SpecialValues detection (no NULL/NaN/Inf markers) for maximum export speed
+	FallbackRowLimit *int64 // Max rows for in-memory fallback when SQL pushdown fails (0 = unlimited)
 
 	// Compact format (v1.3.1)
 	Compact     *bool   // Enable compact format on export (fixed fields written once per group)
@@ -250,6 +251,7 @@ func ParseFlags() *Flags {
 	f.Compress = flag.Bool("compress", false, "Enable compression for exported data")
 	f.CompressLevel = flag.Int("compress-level", 3, "Compression level: 1-19 (zstd) or 6-7 (kanzi)")
 	f.CompressAlgo = flag.String("compress-algo", "zstd", "Compression algorithm: zstd (default) or kanzi")
+	f.ColumnDelta = flag.Bool("column-delta", false, "Optional integer delta preprocessing for compressed --columnar exports (1.28.0+)")
 	f.Columnar = flag.Bool("columnar", false, "Write Data column-major (layout=\"columns\"); ~19% smaller compressed, readers must understand the attribute")
 	f.Stream = flag.Bool("stream", false, "[BETA] Stream the export: read, pack and write part by part instead of loading the whole table (SQLite, MSSQL, MySQL, PostgreSQL; requires --output, no S3)")
 	f.PacketSize = flag.Int("packet-size", 0, "Max packet size in MB for --export and --to-broker (default 0 = ~1.9MB; use 8 for large kanzi-compressed packets)")

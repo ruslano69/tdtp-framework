@@ -501,6 +501,7 @@ unrestricted floor (SQLite only, capped rows) when no license is present.
 **Compression**
 ```
 --compress                 Enable compression for exported data
+--column-delta             Optional integer deltas for compressed --columnar exports (1.28.0+)
 --compress-algo <algo>     Algorithm: zstd (default) or kanzi (denser, slower)
 --compress-level <n>       Compression level: 1-19 (zstd) or 6-7 (kanzi), default: 3
 --hash                     Add XXH3 checksum for integrity verification (requires --compress)

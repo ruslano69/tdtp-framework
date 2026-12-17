@@ -45,7 +45,7 @@ import (
 // набирает и export, и limit.
 var commandFlags = map[string][]string{
 	"diff":             {"case-sensitive", "diff", "ignore-fields", "key-fields"},
-	"export":           {"columnar", "compact", "compact-tail", "compress", "compress-algo", "compress-level", "enc", "enc13", "export", "fallback-row-limit", "fast", "fields", "fixed-fields", "hash", "integrity", "l", "limit", "mask", "mercury-caller", "normalize", "offset", "order-by", "output", "packet-size", "readonly-fields", "stream", "validate", "w", "where"},
+	"export":           {"columnar", "column-delta", "compact", "compact-tail", "compress", "compress-algo", "compress-level", "enc", "enc13", "export", "fallback-row-limit", "fast", "fields", "fixed-fields", "hash", "integrity", "l", "limit", "mask", "mercury-caller", "normalize", "offset", "order-by", "output", "packet-size", "readonly-fields", "stream", "validate", "w", "where"},
 	"export-broker":    {"batch", "compress", "compress-algo", "compress-level", "enc", "enc13", "export-broker", "fields", "hash", "l", "limit", "mask", "mercury-caller", "normalize", "offset", "order-by", "packet-size", "validate", "w", "where"},
 	"export-xlsx":      {"export-xlsx", "fields", "l", "limit", "mask", "normalize", "offset", "order-by", "output", "sheet", "translit", "validate", "w", "where"},
 	"from-xlsx":        {"from-xlsx", "output", "sheet"},

@@ -349,6 +349,9 @@ func (p *Parser) DecompressData(ctx context.Context, packet *DataPacket, decompr
 
 	// Проверяем что есть данные для распаковки
 	if len(packet.Data.Rows) == 0 {
+		if strings.HasSuffix(packet.Data.Compression, ColumnDeltaV1Suffix) {
+			return fmt.Errorf("column delta: missing compressed data")
+		}
 		return nil
 	}
 
@@ -359,7 +362,11 @@ func (p *Parser) DecompressData(ctx context.Context, packet *DataPacket, decompr
 
 	// Распаковываем
 	compressedData := packet.Data.Rows[0].Value
-	decompressedRows, err := decompressor(ctx, compressedData, packet.Data.Compression)
+	algo, columnDelta := strings.CutSuffix(packet.Data.Compression, ColumnDeltaV1Suffix)
+	if columnDelta && (packet.Data.Layout != LayoutColumns || (algo != "zstd" && algo != "kanzi")) {
+		return fmt.Errorf("column delta: expected columns with zstd or kanzi")
+	}
+	decompressedRows, err := decompressor(ctx, compressedData, algo)
 	if err != nil {
 		return fmt.Errorf("decompression failed: %w", err)
 	}
@@ -386,6 +393,13 @@ func (p *Parser) DecompressData(ctx context.Context, packet *DataPacket, decompr
 		}
 		if expected == 1 {
 			decompressedRows = []string{""}
+		}
+	}
+
+	if columnDelta {
+		decompressedRows, err = restoreColumnDeltas(packet.Schema, decompressedRows, packet.Header.RecordsInPart)
+		if err != nil {
+			return err
 		}
 	}
 

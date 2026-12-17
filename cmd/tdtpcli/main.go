@@ -210,6 +210,7 @@ func routeCommand(
 				ReadOnlyFields:   *flags.ReadOnlyFields,
 				Fast:             *flags.Fast,
 				Columnar:         *flags.Columnar,
+				ColumnDelta:      *flags.ColumnDelta,
 				Stream:           *flags.Stream,
 				PacketSizeMB:     *flags.PacketSize,
 				FallbackRowLimit: *flags.FallbackRowLimit,

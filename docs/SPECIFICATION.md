@@ -499,6 +499,36 @@ columnar transpose runs; a reader has to reverse that same chain in order
 it hashes columns against a fingerprint taken over rows and gets a
 mismatch on every packet.
 
+**Optional integer delta preprocessor (tdtpcli 1.28.0+).**
+`compression="zstd-col-delta-v1"` and `compression="kanzi-col-delta-v1"`
+require `layout="columns"`. Remove the suffix to identify the outer
+compression codec. The XML payload and compressed checksum are otherwise
+unchanged. The root TDTP version is not a CLI version and is not bumped by
+this extension.
+
+After outer decompression, the LF-separated sequence has exactly one
+extra entry before the column entries: a mode string with one ASCII
+character per Schema field in schema order. `0` means the column uses
+standard escaped column values. `1` means a signed integer column, encoded
+as pipe-separated canonical decimal int64 tokens: the first is the
+absolute first value, each subsequent token is the current value minus
+the preceding one. Each part starts independently. Fixed fields or fields
+with special-value markers are not encoded in mode `1`. Reject malformed
+modes, overflow, and value counts inconsistent with `RecordsInPart`.
+
+For example, this payload before outer compression:
+
+```text
+10
+10001|1|1
+red|blue|red
+```
+
+represents the rows `10001|red`, `10002|blue`, `10003|red`. Restore the
+delta columns before transposing back to rows and verifying the v1.4
+integrity hashes. Receivers not supporting the format must reject it,
+not treat it as plain Zstd or Kanzi columns.
+
 ### Integrity
 
 > **v1.4+** — the packet must carry `version="1.4"` on its root element.
