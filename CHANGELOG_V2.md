@@ -15,7 +15,8 @@
   (`cmd/tdtpcli/flagscope.go`) and fails when a v1 flag has no v2 counterpart.
   Intentional gaps are listed in the test with a reason (`--enc13`).
 - The CLI suites `test_sqlite`, `test_csv`, `test_xlsx` give identical results
-  on both binaries (118, 43 and 51 checks).
+  on both binaries (118, 43 and 51 checks), and so do `test_postgres` (88) and
+  `test_encryption` (15) with an enterprise license.
 
 ### Stdlib S3 driver (AWS SDK removed)
 
