@@ -92,7 +92,8 @@ DataPacket
 │       └── Attributes  (key, nullable, timezone, subtype)
 │
 ├── Data                (required for data packets)
-│   ├── compression     (optional attribute: "zstd")     v1.2
+│   ├── compression     (optional attribute: "zstd", "kanzi",
+│   │                    or a "-col-delta-v1" form of either)  v1.2
 │   └── Row[]           (pipe-delimited, or compressed)
 │
 ├── Query               (optional, for request/response)
@@ -388,7 +389,7 @@ Rows are pipe-delimited.
 
 | Attribute | Type | Values | Description |
 |-----------|------|--------|-------------|
-| compression | string | `"zstd"` | Compression algorithm (optional, v1.2+) |
+| compression | string | `"zstd"`, `"kanzi"`, `"zstd-col-delta-v1"`, `"kanzi-col-delta-v1"` | Compression algorithm (optional, v1.2+). The `-col-delta-v1` forms add an integer delta step before the codec and require `layout="columns"` — see "Optional integer delta preprocessor" below |
 | checksum | string | hex | XXH3-64 of the compressed bytes (optional, v1.2+) |
 | **compact** | bool | `"true"` | v1.3.1: fixed fields are written only when they change |
 | tail | bool | `"true"` | v1.3.1: the chunk's last row repeats every fixed field explicitly, so the chunk can be decoded on its own |
@@ -492,19 +493,22 @@ compressed, columnar packet still ends up as one `<R>` holding the blob
 (`<Data compression="zstd" layout="columns" xxh3="...">`), with `layout`
 kept as the marker telling the reader to expand the decompressed bytes into
 columns before expanding those columns into rows. The write order is
-fixed — `compact → integrity → columnar → compress → encrypt` — because
+fixed — `compact → integrity → columnar → [column delta] → compress → encrypt` — because
 v1.4 integrity hashes cover the plain row-major values, before the
 columnar transpose runs; a reader has to reverse that same chain in order
-(decompress, then expand columns back to rows, *then* verify the hash), or
-it hashes columns against a fingerprint taken over rows and gets a
-mismatch on every packet.
+(decompress, then undo the column delta if the packet carries one, then
+expand columns back to rows, *then* verify the hash), or it hashes columns
+against a fingerprint taken over rows and gets a mismatch on every packet.
+The delta step is optional and exists only inside the `-col-delta-v1`
+forms of `compression`; see the next section.
 
 **Optional integer delta preprocessor (tdtpcli 1.28.0+).**
 `compression="zstd-col-delta-v1"` and `compression="kanzi-col-delta-v1"`
 require `layout="columns"`. Remove the suffix to identify the outer
 compression codec. The XML payload and compressed checksum are otherwise
-unchanged. The root TDTP version is not a CLI version and is not bumped by
-this extension.
+unchanged. The root TDTP version is not bumped by this extension: the packet
+carries the version it would carry without it (see "Extensions that do not
+change the protocol version" under Versioning).
 
 After outer decompression, the LF-separated sequence has exactly one
 extra entry before the column entries: a mode string with one ASCII
@@ -512,9 +516,24 @@ character per Schema field in schema order. `0` means the column uses
 standard escaped column values. `1` means a signed integer column, encoded
 as pipe-separated canonical decimal int64 tokens: the first is the
 absolute first value, each subsequent token is the current value minus
-the preceding one. Each part starts independently. Fixed fields or fields
-with special-value markers are not encoded in mode `1`. Reject malformed
-modes, overflow, and value counts inconsistent with `RecordsInPart`.
+the preceding one. Each part starts independently.
+
+Mode `1` is allowed only for a field whose Schema type is `INTEGER` or `INT`,
+that is not `fixed`, and that has no `SpecialValues`; a writer must use `0`
+for every other field, and a reader must reject `1` on any of them. A
+canonical token is a base-10 int64 with no `+`, no leading zeros and no
+`-0`, so that decoding and re-encoding reproduces the original text byte for
+byte; a column that has a non-canonical value, whose deltas would overflow
+int64, or whose encoded form is not shorter than the original, is written
+with mode `0`. Mode `1` also requires
+`RecordsInPart` of at least 2 (a one-row column has no deltas to store).
+At least one field must use mode `1`; a packet whose modes are all `0` must
+use the plain `zstd` or `kanzi` form instead. Reject malformed modes,
+overflow, and value counts inconsistent with `RecordsInPart`.
+
+A writer keeps the plain form for a part unless the delta form is smaller
+after compression, including the longer `compression` attribute, so parts of
+one export may use either form.
 
 For example, this payload before outer compression:
 
@@ -1627,6 +1646,23 @@ whose output is a spreadsheet.
 ## Versioning
 
 **Current version:** 1.5
+
+### Extensions that do not change the protocol version
+
+Some features are announced by an attribute on `<Data>` and do not stamp a
+version of their own: `layout="columns"` and the `-col-delta-v1` forms of
+`compression` (tdtpcli 1.26.0+ and 1.28.0+). A packet carries the version it
+would carry without the extension; a compressed delta packet is `1.2`, the same
+as a plain compressed one. The root `version` therefore does **not** tell a
+reader whether it can read the packet; the attribute does.
+
+There is no capability negotiation between writer and reader. A reader that
+does not recognise the attribute value must refuse the packet, never read it
+as a known form. For `-col-delta-v1` this is deliberate: the payload has one
+more entry than the Schema has fields, so a reader that treated it as plain
+columns would fail on the count, and the format name makes a reader that
+treats it as plain `zstd` or `kanzi` fail rather than return wrong values.
+Update every reader before enabling such an extension on a writer.
 
 ### Changelog
 
