@@ -1,38 +1,33 @@
 # TODO NEXT
 
-## Status: 1.x is frozen (2026-08-22)
+## Status: the 1.x freeze is lifted (2026-12-17)
 
-**Patches and optimization only.** Anything that adds capability waits for 2.0.
+The freeze declared on 2026-08-22 ("patches and optimization only") is over.
+New capability may land in 1.x as a minor release. The bar that replaces it:
 
-| Allowed in 1.x | Not allowed in 1.x |
-|---|---|
-| Bug fixes | New adapters |
-| Performance work with a measurement behind it | New flags, commands or subsystems |
-| Tests, especially for paths never exercised | Changes to the packet wire format |
-| Documentation and translation | Anything that changes the meaning of an existing flag |
-| Security and dependency updates | |
+- **Measured** — a performance feature has a benchmark behind it, a fix has a
+  test that failed before it.
+- **Off by default** — a new flag or setting changes nothing for existing
+  users until they turn it on.
+- **Specified** — a change to what is written on the wire updates
+  `docs/SPECIFICATION.md` (and `docs/tdtp.xsd` if an enumeration changes) in
+  the same release, and says how an older reader behaves: it must refuse the
+  packet, not read it wrongly.
+- **Written up** — `CHANGELOG.md` names the minimum reader version for any new
+  wire form, so an operator knows to update readers before writers.
 
-Read that table before adding anything below. An item that does not fit the
-left column belongs under [Behind the freeze](#behind-the-freeze--20), however
-good it is.
+A new adapter or a change to the meaning of an existing flag is still a major
+decision, not a minor-release item: it goes to [2.0](#behind-the-freeze--20)
+unless it is agreed explicitly.
 
-**Recorded exception: `--columnar` and `--stream` landed after this table.**
-Both are new flags — exactly what the right-hand column forbids — and both
-merged into `bench/sqlite-date-columns` on 2026-08-24/25, two to three days
-after this freeze was declared. They are staying: both are already measured,
-covered by tests, and written up in `CHANGELOG.md` as part of the 1.26.0
-release, and pulling them back out at this point would cost more than the
-freeze buys. Noted here so the discrepancy is a decision, not a thing that
-slipped through. The freeze otherwise holds — read it as "no more of these
-after 1.26.0," not as license to keep adding capability.
-
-**Recorded exception: `workspace.cache` shipped in 1.27.0.** A new pipeline
-setting, off unless configured, measured before it was built in. It is why this
-release is a minor one and not a patch.
+History of the freeze, kept so the earlier discrepancies stay explained:
+`--columnar` and `--stream` landed two to three days after it was declared
+(1.26.0), `workspace.cache` shipped in 1.27.0, and `--column-delta` (a new wire
+form behind a flag) is the first change made after it was lifted.
 
 ---
 
-## Current state — v1.27.0 (2026-11-30)
+## Current state — v1.28.0
 
 ### Closed sprints
 
@@ -74,6 +69,8 @@ release is a minor one and not a patch.
 | v1.26.6 | MySQL TEXT round trip and CHAR/VARCHAR export lengths, TDTQL `IS NULL` on packet files, live MySQL/MSSQL/Oracle tests on CI |
 | v1.26.7 | `--mask` by runes (Cyrillic), masked columns retyped to `TEXT`, `FromXLSX` and `--sync` row escaping/parsing |
 | v1.27.0 | Pipelines: NULL, SQLite-source column types, large integer `DECIMAL`, XLSX output, `pre_export` on every output; TDTP sources loaded part by part, `workspace.cache`, faster in-memory filter and `ORDER BY` |
+| v1.27.1 | Masking: a misspelt masked field fails the run, masked columns retyped to `TEXT`, patterns `initials`, `hash`, `blank` |
+| v1.28.0 | `--column-delta`: optional integer delta step for compressed columnar exports (`zstd-col-delta-v1`, `kanzi-col-delta-v1`) |
 
 **The v1.5 encryption redesign is done** — shipped in v1.18.0, 2026-07-22. Its
 ~290-line design writeup lived on in this file for a month after the fact, which
@@ -450,9 +447,11 @@ and the path needs deciding rather than pointing at `/tmp` again.
 
 ## Behind the freeze — 2.0
 
-Everything here is a capability change. **None of it goes into 1.x**, however
-ready it looks. Most entries are analysis for when 2.0 opens, not scheduled
-work. **Oracle is an explicit 2.0 commitment** (see `ROADMAP.md` → Next).
+The heading keeps its name so links stay valid; the freeze itself is lifted
+(see Status). These entries are still held for 2.0 because they are a new
+adapter, a change to the meaning of an existing flag or a protocol redesign,
+not because 1.x forbids capability. Most are analysis for when 2.0 opens, not
+scheduled work. **Oracle is an explicit 2.0 commitment** (see `ROADMAP.md` → Next).
 
 ### Oracle adapter — committed for 2.0, in progress
 
