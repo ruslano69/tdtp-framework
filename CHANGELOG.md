@@ -15,6 +15,8 @@ All notable changes to tdtp-framework are documented in this file.
 - Update readers to 1.28.0 before enabling the flag on exporters. Only
   packets that actually selected the new encoding require the update.
   Row-major exports and the TDTP root protocol version are unchanged.
+- `tdtpcli_v2 export` takes the same flag; a test now compares every flag v1
+  reads per command against its v2 counterpart.
 - See [when to use it and how to test it](docs/USER_GUIDE.md#delta-preprocessing-for-columnar-exports).
 
 ## [1.27.1] - 2026-12-16
