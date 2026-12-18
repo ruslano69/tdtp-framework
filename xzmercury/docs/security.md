@@ -119,3 +119,7 @@ of entropy per key.
 - xzmercury does not authenticate the HTTP caller (no mTLS, no API key). Add a
   reverse proxy with mTLS or network-level controls (firewall, VPC) in
   production.
+
+## Planned: decoys and tripwires (v2)
+
+Burn-on-read makes every key read visible. The v2 design extends this with decoy packages, tripwire alarms and masking traffic: see [decoys.md](decoys.md) (design proposal, not implemented).
