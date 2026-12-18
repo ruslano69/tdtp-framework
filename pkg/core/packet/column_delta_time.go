@@ -5,7 +5,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Mode '2' of the column delta payload: a DATE, DATETIME or TIMESTAMP column
@@ -198,7 +197,7 @@ func (l dtLayout) parse(s string) (int64, bool) {
 		if len(s) != 10 {
 			return 0, false
 		}
-		v = time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC).Unix() / 86400
+		v = daysFromCivil(y, mo, d)
 	} else {
 		if len(s) < 19 || s[10] != l.sep || s[13] != ':' || s[16] != ':' {
 			return 0, false
@@ -232,13 +231,71 @@ func (l dtLayout) parse(s string) (int64, bool) {
 				fr *= 10
 			}
 		}
-		unix := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC).Unix()
+		unix := daysFromCivil(y, mo, d)*86400 + int64(h*3600+mi*60+sec)
 		v = unix*dtPow10[l.fracDigits()] + fr
 	}
-	if back, ok := l.format(v); !ok || back != s {
+	var buf [48]byte
+	if back, ok := l.appendFormat(buf[:0], v); !ok || string(back) != s {
 		return 0, false
 	}
 	return v, true
+}
+
+// daysFromCivil is the number of days from 1970-01-01 to the proleptic
+// Gregorian date y-m-d (m 1..12, d 1..31); negative before 1970.
+func daysFromCivil(y, m, d int) int64 {
+	yy := int64(y)
+	if m <= 2 {
+		yy--
+	}
+	era := yy / 400
+	if yy < 0 && yy%400 != 0 {
+		era--
+	}
+	yoe := yy - era*400
+	mp := int64(m + 9)
+	if m > 2 {
+		mp = int64(m - 3)
+	}
+	doy := (153*mp+2)/5 + int64(d) - 1
+	doe := yoe*365 + yoe/4 - yoe/100 + doy
+	return era*146097 + doe - 719468
+}
+
+// civilFromDays is the inverse of daysFromCivil.
+func civilFromDays(z int64) (y, m, d int) {
+	z += 719468
+	era := z / 146097
+	if z < 0 && z%146097 != 0 {
+		era--
+	}
+	doe := z - era*146097
+	yoe := (doe - doe/1460 + doe/36524 - doe/146096) / 365
+	yy := yoe + era*400
+	doy := doe - (365*yoe + yoe/4 - yoe/100)
+	mp := (5*doy + 2) / 153
+	dd := doy - (153*mp+2)/5 + 1
+	mm := mp + 3
+	if mp >= 10 {
+		mm = mp - 9
+	}
+	if mm <= 2 {
+		yy++
+	}
+	return int(yy), int(mm), int(dd)
+}
+
+// appendPadded appends v (0 <= v < 10^width) as exactly width digits.
+func appendPadded(b []byte, v int64, width int) []byte {
+	n := len(b)
+	for i := 0; i < width; i++ {
+		b = append(b, '0')
+	}
+	for i := n + width - 1; i >= n; i-- {
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return b
 }
 
 func fourDigits(s string) (int, bool) {
@@ -254,12 +311,22 @@ func fourDigits(s string) (int, bool) {
 
 // format prints the layout's integer. ok is false outside years 1..9999.
 func (l dtLayout) format(v int64) (string, bool) {
+	var buf [48]byte
+	out, ok := l.appendFormat(buf[:0], v)
+	return string(out), ok
+}
+
+func (l dtLayout) appendFormat(b []byte, v int64) ([]byte, bool) {
 	if l.date {
 		if v < -719162 || v > 2932896 { // 0001-01-01 .. 9999-12-31
-			return "", false
+			return b, false
 		}
-		t := time.Unix(v*86400, 0).UTC()
-		return fmt.Sprintf("%04d-%02d-%02d", t.Year(), int(t.Month()), t.Day()), true
+		y, m, d := civilFromDays(v)
+		b = appendPadded(b, int64(y), 4)
+		b = append(b, '-')
+		b = appendPadded(b, int64(m), 2)
+		b = append(b, '-')
+		return appendPadded(b, int64(d), 2), true
 	}
 	p := dtPow10[l.fracDigits()]
 	sec, fr := v/p, v%p
@@ -268,19 +335,40 @@ func (l dtLayout) format(v int64) (string, bool) {
 		fr += p
 	}
 	if sec < -62135596800 || sec > 253402300799 { // 0001-01-01 .. 9999-12-31 23:59:59
-		return "", false
+		return b, false
 	}
-	t := time.Unix(sec, 0).UTC()
-	out := fmt.Sprintf("%04d-%02d-%02d%c%02d:%02d:%02d", t.Year(), int(t.Month()), t.Day(), l.sep, t.Hour(), t.Minute(), t.Second())
+	days := sec / 86400
+	rem := sec % 86400
+	if rem < 0 {
+		days--
+		rem += 86400
+	}
+	y, m, d := civilFromDays(days)
+	b = appendPadded(b, int64(y), 4)
+	b = append(b, '-')
+	b = appendPadded(b, int64(m), 2)
+	b = append(b, '-')
+	b = appendPadded(b, int64(d), 2)
+	b = append(b, l.sep)
+	b = appendPadded(b, rem/3600, 2)
+	b = append(b, ':')
+	b = appendPadded(b, rem%3600/60, 2)
+	b = append(b, ':')
+	b = appendPadded(b, rem%60, 2)
 	switch {
 	case l.trimmed:
 		if fr != 0 {
-			out += "." + strings.TrimRight(fmt.Sprintf("%0*d", maxDTFrac, fr), "0")
+			b = append(b, '.')
+			b = appendPadded(b, fr, maxDTFrac)
+			for b[len(b)-1] == '0' {
+				b = b[:len(b)-1]
+			}
 		}
 	case l.frac > 0:
-		out += "." + fmt.Sprintf("%0*d", l.frac, fr)
+		b = append(b, '.')
+		b = appendPadded(b, fr, l.frac)
 	}
-	return out + l.suffix, true
+	return append(b, l.suffix...), true
 }
 
 func encodeDateTimeColumn(raw string, f Field) (string, bool) {
@@ -359,6 +447,8 @@ func decodeDateTimeColumn(encoded string, records int, f Field) (string, error) 
 	var out strings.Builder
 	var prev int64
 	var scratch [20]byte
+	var textBuf [48]byte
+	text := textBuf[:0]
 	values := 0
 	for i, s := range strings.Split(body, "|") {
 		if i > 0 {
@@ -381,11 +471,11 @@ func decodeDateTimeColumn(encoded string, records int, f Field) (string, error) 
 			}
 			n += prev
 		}
-		text, ok := l.format(n)
-		if !ok {
+		var ok bool
+		if text, ok = l.appendFormat(text[:0], n); !ok {
 			return "", fmt.Errorf("date/time out of range")
 		}
-		out.WriteString(text)
+		out.Write(text)
 		prev = n
 		values++
 	}

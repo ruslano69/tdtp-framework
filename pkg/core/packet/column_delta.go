@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // ColumnDeltaV1Suffix distinguishes the experimental payload from ordinary
@@ -34,6 +35,7 @@ func encodeColumnDeltas(schema Schema, cols []string, withTime bool) ([]string, 
 	modes := make([]byte, len(cols))
 	out := make([]string, len(cols)+1)
 	changed := false
+	var wg sync.WaitGroup
 	for i, raw := range cols {
 		modes[i], out[i+1] = '0', raw
 		if deltaIntegerField(schema.Fields[i]) {
@@ -43,9 +45,22 @@ func encodeColumnDeltas(schema Schema, cols []string, withTime bool) ([]string, 
 			continue
 		}
 		if date, ts := dateTimeField(schema.Fields[i]); withTime && (date || ts) {
-			if encoded, ok := encodeDateTimeColumn(raw, schema.Fields[i]); ok {
-				modes[i], out[i+1], changed = '2', encoded, true
-			}
+			// Columns are independent and write only their own slots, so the
+			// date/time ones (the expensive ones) are encoded concurrently.
+			// Results land by index: the output does not depend on scheduling.
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if encoded, ok := encodeDateTimeColumn(raw, schema.Fields[i]); ok {
+					modes[i], out[i+1] = '2', encoded
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	for _, m := range modes {
+		if m != '0' {
+			changed = true
 		}
 	}
 	out[0] = string(modes)

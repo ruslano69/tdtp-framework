@@ -330,3 +330,32 @@ func TestColumnDeltaTimeNullRandomRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// The hand-written calendar arithmetic must agree with package time over the
+// whole supported range, including before 1970 and around century leap rules.
+func TestCivilDaysMatchTimePackage(t *testing.T) {
+	for z := int64(-719162); z <= 2932896; z++ {
+		tm := time.Unix(z*86400, 0).UTC()
+		y, m, d := civilFromDays(z)
+		if y != tm.Year() || m != int(tm.Month()) || d != tm.Day() {
+			t.Fatalf("civilFromDays(%d) = %d-%d-%d, want %s", z, y, m, d, tm.Format("2006-01-02"))
+		}
+		if got := daysFromCivil(y, m, d); got != z {
+			t.Fatalf("daysFromCivil(%d-%d-%d) = %d, want %d", y, m, d, got, z)
+		}
+	}
+}
+
+func TestDTFormatMatchesTimePackage(t *testing.T) {
+	l := dtLayout{sep: 'T', trimmed: true, suffix: "Z"}
+	for _, sec := range []int64{-62135596800, -1, 0, 1, 951782400, 253402300799} {
+		for _, fr := range []int64{0, 1, 120000, 999999} {
+			v := sec*1e6 + fr
+			got, ok := l.format(v)
+			want := time.Unix(sec, fr*1000).UTC().Format("2006-01-02T15:04:05.999999999Z")
+			if !ok || got != want {
+				t.Fatalf("format(%d) = %q, want %q", v, got, want)
+			}
+		}
+	}
+}
