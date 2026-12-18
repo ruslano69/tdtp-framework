@@ -309,13 +309,7 @@ func fourDigits(s string) (int, bool) {
 	return a*100 + b, true
 }
 
-// format prints the layout's integer. ok is false outside years 1..9999.
-func (l dtLayout) format(v int64) (string, bool) {
-	var buf [48]byte
-	out, ok := l.appendFormat(buf[:0], v)
-	return string(out), ok
-}
-
+// appendFormat prints the layout's integer. ok is false outside years 1..9999.
 func (l dtLayout) appendFormat(b []byte, v int64) ([]byte, bool) {
 	if l.date {
 		if v < -719162 || v > 2932896 { // 0001-01-01 .. 9999-12-31

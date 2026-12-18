@@ -351,7 +351,9 @@ func TestDTFormatMatchesTimePackage(t *testing.T) {
 	for _, sec := range []int64{-62135596800, -1, 0, 1, 951782400, 253402300799} {
 		for _, fr := range []int64{0, 1, 120000, 999999} {
 			v := sec*1e6 + fr
-			got, ok := l.format(v)
+			var buf [48]byte
+			out, ok := l.appendFormat(buf[:0], v)
+			got := string(out)
 			want := time.Unix(sec, fr*1000).UTC().Format("2006-01-02T15:04:05.999999999Z")
 			if !ok || got != want {
 				t.Fatalf("format(%d) = %q, want %q", v, got, want)
