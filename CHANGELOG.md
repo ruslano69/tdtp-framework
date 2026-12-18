@@ -4,6 +4,16 @@ All notable changes to tdtp-framework are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A packet whose `compression` is an unknown variant of zstd or kanzi (for
+  example a future `zstd-col-delta-v2`) is now refused up front with
+  `compression "…" is not supported by this reader … the packet was written by
+  a newer tdtp version, upgrade the reader`, in `--import`, `--test`, `--stream`
+  and `tdtpcli_v2`. Before, it went to the plain codec and failed with a
+  message that did not name the cause. Readers 1.28.0 and older keep the old
+  message.
+
 ## [1.28.0] - 2026-12-18
 
 ### Added — optional delta preprocessing for compressed columnar exports

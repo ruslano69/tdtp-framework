@@ -575,6 +575,13 @@ A writer keeps the plain form for a part unless the delta form is smaller
 after compression, including the longer `compression` attribute, so parts of
 one export may use either form.
 
+A reader must refuse, by name and before decompressing anything, a
+`compression` value that starts with `zstd-` or `kanzi-` but is not
+`-col-delta-v1` (a later `-col-delta-v2`, say), and should say that the packet
+comes from a newer writer. Handing it to the plain codec only produces an error
+that hides the cause. Readers before 1.28.1 cannot do this; see the reader
+messages listed in the 1.28.0 changelog.
+
 For example, this payload before outer compression:
 
 ```text
