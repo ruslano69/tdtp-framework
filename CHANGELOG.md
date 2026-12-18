@@ -26,6 +26,10 @@ All notable changes to tdtp-framework are documented in this file.
   differences, only when every value prints back byte for byte. On 50 000
   timestamped events this saved a further 17–35% on top of the integer delta
   (zstd and kanzi). The writer compares the packet with and without it.
+  A field that declares a NULL marker may hold it: the cell is stored as the
+  token `N` and the next difference counts from the last real value. On the
+  one-million-row benchmark this took the zstd export from 47.9 MB to 45.6 MB
+  (the nullable `LastLoginAt` column had stayed as text).
 - `tdtpcli_v2 export` takes the same flag; a test now compares every flag v1
   reads per command against its v2 counterpart.
 - See [when to use it and how to test it](docs/USER_GUIDE.md#delta-preprocessing-for-columnar-exports).
