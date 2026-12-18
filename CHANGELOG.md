@@ -4,7 +4,7 @@ All notable changes to tdtp-framework are documented in this file.
 
 ## [Unreleased]
 
-## [1.28.0]
+## [1.28.0] - 2026-12-18
 
 ### Added — optional delta preprocessing for compressed columnar exports
 
