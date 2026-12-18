@@ -12,9 +12,15 @@ All notable changes to tdtp-framework are documented in this file.
   differences between consecutive signed integers before Zstd or Kanzi.
   Off by default; each part keeps the ordinary encoding unless the delta
   candidate is smaller after compression.
-- Update readers to 1.28.0 before enabling the flag on exporters. Only
-  packets that actually selected the new encoding require the update.
-  Row-major exports and the TDTP root protocol version are unchanged.
+- **Minimum reader version: 1.28.0**, for `tdtpcli`, `tdtpcli_v2` and
+  `libtdtp` alike. Update readers before enabling the flag on exporters. Only
+  packets that actually selected the new encoding (`compression` ending in
+  `-col-delta-v1`) require the update; row-major exports and the TDTP root
+  protocol version are unchanged. An older reader refuses such a packet and
+  never returns wrong values, but its message does not name the cause: 1.27.x
+  says `columnar layout: 7 column(s) in Data, 6 field(s) in Schema` for zstd
+  and `failed to decompress zstd: invalid input: magic number mismatch` for
+  kanzi.
 - Date and time columns (`DATE`, `DATETIME`, `TIMESTAMP`) are stored as numbers
   too (mode `2`): days or fractions of a second since 1970 with the same
   differences, only when every value prints back byte for byte. On 50 000
