@@ -1,7 +1,9 @@
 package packet
 
 import (
+	"context"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +40,32 @@ func TestColumnDeltaV1RejectsBadPayload(t *testing.T) {
 	} {
 		if out, err := restoreColumnDeltas(schema, cols, 2); err == nil {
 			t.Errorf("accepted invalid delta payload: %v", out)
+		}
+	}
+}
+
+// A variant of zstd/kanzi this reader does not know must be refused by name,
+// before the payload is touched, with a message that points at the version.
+func TestUnknownCompressionVariantNamesTheCause(t *testing.T) {
+	for _, wire := range []string{"zstd-col-delta-v2", "kanzi-col-delta-v9", "zstd-something"} {
+		pkt := &DataPacket{}
+		pkt.Data.Compression = wire
+		pkt.Data.Rows = []Row{{Value: "not even base64 !!"}}
+		called := false
+		err := NewParser().DecompressData(context.Background(), pkt, func(context.Context, string, string) ([]string, error) {
+			called = true
+			return nil, nil
+		})
+		if err == nil || called {
+			t.Fatalf("%s: err=%v, decompressor called=%v", wire, err, called)
+		}
+		if !strings.Contains(err.Error(), wire) || !strings.Contains(err.Error(), "newer") {
+			t.Errorf("%s: unhelpful message: %v", wire, err)
+		}
+	}
+	for _, wire := range []string{"zstd", "kanzi", "zstd-col-delta-v1", "kanzi-col-delta-v1"} {
+		if err := checkKnownCompression(wire, strings.TrimSuffix(wire, ColumnDeltaV1Suffix), strings.HasSuffix(wire, ColumnDeltaV1Suffix)); err != nil {
+			t.Errorf("%s refused: %v", wire, err)
 		}
 	}
 }

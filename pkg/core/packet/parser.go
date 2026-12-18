@@ -338,6 +338,18 @@ func (p *Parser) GetCompressionAlgorithm(packet *DataPacket) string {
 	return packet.Data.Compression
 }
 
+// checkKnownCompression refuses, by name and before anything is decompressed,
+// a variant of zstd or kanzi that this reader does not know (for example a
+// later "-col-delta-v2"). Left alone it would be handed to the plain codec,
+// which fails with a message that does not say the packet is from a newer
+// writer.
+func checkKnownCompression(wire, algo string, columnDelta bool) error {
+	if columnDelta || (!strings.HasPrefix(algo, "zstd-") && !strings.HasPrefix(algo, "kanzi-")) {
+		return nil
+	}
+	return fmt.Errorf("compression %q is not supported by this reader (it knows zstd, kanzi and their %q form): the packet was written by a newer tdtp version, upgrade the reader", wire, ColumnDeltaV1Suffix)
+}
+
 // DecompressData распаковывает сжатые данные в пакете
 // decompressor - функция распаковки, принимает сжатую строку и algo ("zstd", "kanzi" и т.д.)
 // Если данные не сжаты, возвращает их как есть
@@ -363,6 +375,9 @@ func (p *Parser) DecompressData(ctx context.Context, packet *DataPacket, decompr
 	// Распаковываем
 	compressedData := packet.Data.Rows[0].Value
 	algo, columnDelta := strings.CutSuffix(packet.Data.Compression, ColumnDeltaV1Suffix)
+	if err := checkKnownCompression(packet.Data.Compression, algo, columnDelta); err != nil {
+		return err
+	}
 	if columnDelta && (packet.Data.Layout != LayoutColumns || (algo != "zstd" && algo != "kanzi")) {
 		return fmt.Errorf("column delta: expected columns with zstd or kanzi")
 	}
