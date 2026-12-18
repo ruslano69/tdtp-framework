@@ -116,10 +116,17 @@ func TestColumnDeltaTimeNeedsTwoRecordsAndPlainField(t *testing.T) {
 	if mode, _ := roundTripTime(t, "TIMESTAMP", []string{"2026-08-21 14:00:00"}); mode != "0" {
 		t.Error("single record must stay raw")
 	}
-	s := Schema{Fields: []Field{{Name: "a", Type: "TIMESTAMP", Fixed: true}, {Name: "b", Type: "TIMESTAMP", SpecialValues: &SpecialValues{}}}}
-	cols := []string{"2026-08-21 14:00:00|2026-08-21 14:00:01", "2026-08-21 14:00:00|2026-08-21 14:00:01"}
+	s := Schema{Fields: []Field{
+		{Name: "a", Type: "TIMESTAMP", Fixed: true},
+		{Name: "b", Type: "DATE", SpecialValues: &SpecialValues{NoDate: &MarkerValue{Marker: "[NODATE]"}}},
+		{Name: "c", Type: "TIMESTAMP", SpecialValues: &SpecialValues{Infinity: &MarkerValue{Marker: "[INF]"}}},
+		{Name: "d", Type: "TIMESTAMP", SpecialValues: &SpecialValues{Null: &MarkerValue{Marker: ""}}},
+		{Name: "e", Type: "TIMESTAMP", SpecialValues: &SpecialValues{Null: &MarkerValue{Marker: "a|b"}}},
+	}}
+	v := "2026-08-21 14:00:00|2026-08-21 14:00:01"
+	cols := []string{v, "2026-08-21|2026-08-22", v, v, v}
 	if _, changed := EncodeColumnDeltas(s, cols); changed {
-		t.Error("fixed and special-value fields must stay raw")
+		t.Error("fixed, NoDate/Infinity and unusable NULL markers must stay raw")
 	}
 }
 
@@ -203,5 +210,123 @@ func TestColumnDeltaTimeShrinksSortedColumn(t *testing.T) {
 	_, enc := roundTripTime(t, "TIMESTAMP", vals)
 	if len(enc) >= len(strings.Join(vals, "|"))/2 {
 		t.Errorf("encoded %d bytes from %d", len(enc), len(strings.Join(vals, "|")))
+	}
+}
+
+func nullField(typ, marker string) Field {
+	return Field{Name: "c", Type: typ, SpecialValues: &SpecialValues{Null: &MarkerValue{Marker: marker}}}
+}
+
+func TestColumnDeltaTimeNullMarker(t *testing.T) {
+	const m = "[NULL]"
+	cases := map[string][]string{
+		"leading NULL":      {m, "2026-08-21T14:00:01Z", "2026-08-21T14:00:05Z"},
+		"trailing NULL":     {"2026-08-21T14:00:01Z", "2026-08-21T14:00:05Z", m},
+		"consecutive NULLs": {"2026-08-21T14:00:01Z", m, m, m, "2026-08-21T14:00:09Z"},
+		"mixed layouts":     {"2026-08-21T14:00:01.5Z", m, "2026-08-21T14:00:02Z", m, "2026-08-21T14:00:02.25Z"},
+		"one value":         {m, m, "2026-08-21T14:00:01Z", m},
+	}
+	for name, vals := range cases {
+		t.Run(name, func(t *testing.T) {
+			schema := Schema{Fields: []Field{nullField("TIMESTAMP", m)}}
+			raw := strings.Join(vals, "|")
+			out, changed := EncodeColumnDeltas(schema, []string{raw})
+			if !changed || out[0] != "2" {
+				t.Fatalf("not encoded: %v", out)
+			}
+			if !strings.Contains(out[1], "|N") && !strings.HasSuffix(out[1], "|N") {
+				t.Errorf("NULL cell not stored as N: %q", out[1])
+			}
+			back, err := restoreColumnDeltas(schema, slices.Clone(out), len(vals))
+			if err != nil || back[0] != raw {
+				t.Fatalf("round trip: %q err %v want %q", back, err, raw)
+			}
+		})
+	}
+	t.Run("DATE with NULL", func(t *testing.T) {
+		schema := Schema{Fields: []Field{nullField("DATE", "<null>")}}
+		raw := "1999-12-31|<null>|2000-01-01|<null>|2000-03-01"
+		out, changed := EncodeColumnDeltas(schema, []string{raw})
+		if !changed || out[0] != "2" {
+			t.Fatalf("not encoded: %v", out)
+		}
+		if back, err := restoreColumnDeltas(schema, slices.Clone(out), 5); err != nil || back[0] != raw {
+			t.Fatalf("round trip: %q %v", back, err)
+		}
+	})
+}
+
+func TestColumnDeltaTimeNullMarkerStaysRawWhenUnsafe(t *testing.T) {
+	const m = "[NULL]"
+	cases := map[string]struct {
+		field Field
+		vals  []string
+	}{
+		"all NULL":                {nullField("TIMESTAMP", m), []string{m, m, m}},
+		"marker but not declared": {Field{Name: "c", Type: "TIMESTAMP"}, []string{"2026-08-21 14:00:00", m, "2026-08-21 14:00:02"}},
+		"other marker spelling":   {nullField("TIMESTAMP", "[NULL1]"), []string{"2026-08-21 14:00:00", m, "2026-08-21 14:00:02"}},
+		"empty cell next to NULL": {nullField("TIMESTAMP", m), []string{"2026-08-21 14:00:00", m, ""}},
+		"bad value next to NULL":  {nullField("TIMESTAMP", m), []string{"2026-02-30 00:00:00", m, "2026-02-28 00:00:00"}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			schema := Schema{Fields: []Field{c.field}}
+			if out, changed := EncodeColumnDeltas(schema, []string{strings.Join(c.vals, "|")}); changed {
+				t.Fatalf("expected raw column, got %v", out)
+			}
+		})
+	}
+}
+
+func TestColumnDeltaTimeNullRejectsBadPayload(t *testing.T) {
+	withNull := Schema{Fields: []Field{nullField("TIMESTAMP", "[NULL]")}}
+	noNull := Schema{Fields: []Field{{Name: "c", Type: "TIMESTAMP"}}}
+	for _, c := range []struct {
+		name   string
+		schema Schema
+		col    string
+		recs   int
+	}{
+		{"N without a declared marker", noNull, "S0|1|N", 2},
+		{"all N", withNull, "S0|N|N", 2},
+		{"lowercase n", withNull, "S0|1|n", 2},
+		{"N with sign", withNull, "S0|1|+N", 2},
+		{"too few tokens", withNull, "S0|1|N", 3},
+		{"overflow across NULL", withNull, "S0|9223372036854775807|N|1", 3},
+	} {
+		if out, err := restoreColumnDeltas(c.schema, []string{"2", c.col}, c.recs); err == nil {
+			t.Errorf("%s: accepted %v", c.name, out)
+		}
+	}
+}
+
+func TestColumnDeltaTimeNullRandomRoundTrip(t *testing.T) {
+	rng := rand.New(rand.NewSource(23))
+	for iter := 0; iter < 300; iter++ {
+		n := 2 + rng.Intn(80)
+		vals := make([]string, n)
+		cur := time.Date(2000+rng.Intn(40), time.Month(1+rng.Intn(12)), 1+rng.Intn(28), 0, 0, 0, 0, time.UTC)
+		for i := range vals {
+			cur = cur.Add(time.Duration(rng.Int63n(int64(48*time.Hour))) - 6*time.Hour)
+			if rng.Intn(4) == 0 {
+				vals[i] = "[NULL]"
+				continue
+			}
+			s := cur.Format("2006-01-02T15:04:05")
+			if us := rng.Intn(1_000_000); us != 0 && rng.Intn(2) == 0 {
+				s += "." + strings.TrimRight(fmt.Sprintf("%06d", us), "0")
+			}
+			vals[i] = s + "Z"
+		}
+		schema := Schema{Fields: []Field{nullField("TIMESTAMP", "[NULL]")}}
+		raw := strings.Join(vals, "|")
+		out, changed := EncodeColumnDeltas(schema, []string{raw})
+		if !changed {
+			continue
+		}
+		back, err := restoreColumnDeltas(schema, slices.Clone(out), n)
+		if err != nil || back[0] != raw {
+			t.Fatalf("iter %d: %q err %v want %q", iter, back, err, raw)
+		}
 	}
 }

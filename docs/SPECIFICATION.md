@@ -533,7 +533,8 @@ use the plain `zstd` or `kanzi` form instead. Reject malformed modes,
 overflow, and value counts inconsistent with `RecordsInPart`.
 
 Mode `2` is the same idea for a field of type `DATE`, `DATETIME` or
-`TIMESTAMP` that is not `fixed` and has no `SpecialValues`. The column entry
+`TIMESTAMP` that is not `fixed` and whose `SpecialValues` is absent or declares
+only `Null` (see below). The column entry
 is a layout token, then the same pipe-separated canonical int64 tokens
 (first absolute, then differences). The layout token has no `|` and is `D`
 (a `YYYY-MM-DD` date, counted in days since 1970-01-01) or `<sep><frac><suffix>`
@@ -553,9 +554,20 @@ second `60`), years outside 0001–9999, more than 6 fraction digits, an empty
 cell or any variation in separator or suffix keep the whole column in mode
 `0`. A reader must reject a layout that does not fit the field type, a value
 count other than `RecordsInPart`, overflow, and a decoded value outside
-years 0001–9999. The layout token costs a few bytes per part. A writer may
-also choose to keep a date/time column in mode `0` even when it could be
-encoded, because a column that is not roughly ordered can compress worse as
+years 0001–9999. The layout token costs a few bytes per part.
+
+A field that declares a NULL marker (`SpecialValues/Null/@marker`, non-empty,
+no `|`) may hold it: such a cell is the token `N` instead of a number and does
+not move the running value, so the next number is the difference from the last
+non-NULL one (the first number is absolute, as without NULLs). The marker is
+taken from the schema, never from the payload. A reader must reject `N` in a
+field that declares no marker, and a column with no non-NULL value at all. A
+field that declares any other special value (`Infinity`, `NegInfinity`, `NaN`,
+`NoDate`) or an empty marker stays in mode `0`, as does a cell that is neither
+a valid value nor the declared marker.
+
+A writer may also choose to keep a date/time column in mode `0` even when it
+could be encoded, because a column that is not roughly ordered can compress worse as
 numbers than as text; the reference writer compares the packet with and
 without mode `2` and keeps the smaller.
 

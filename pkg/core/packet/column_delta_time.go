@@ -31,6 +31,12 @@ import (
 // own writers print 'N', so it is the common case. Every value of the column must
 // match the layout exactly and re-print to the identical text, otherwise the
 // whole column stays in mode '0'.
+//
+// A field that declares a NULL marker (SpecialValues.Null) may hold it: each
+// such cell is stored as the token "N" and does not move the running value, so
+// the next number is the difference from the last non-NULL one (the first
+// number is counted from 0, as without NULLs). A field that declares no marker
+// has no NULLs to store, and a cell that is not a date stays raw.
 type dtLayout struct {
 	date    bool
 	sep     byte // ' ' or 'T'
@@ -105,8 +111,29 @@ func twoDigits(s string) int {
 	return int(s[0]-'0')*10 + int(s[1]-'0')
 }
 
+// nullMarkerOf returns the NULL marker a field declares, "" when it declares
+// none. A field with any other special value (Infinity, NaN, NoDate, ...) is
+// not eligible: ok is false.
+func nullMarkerOf(f Field) (marker string, ok bool) {
+	sv := f.SpecialValues
+	if sv == nil {
+		return "", true
+	}
+	if sv.Infinity != nil || sv.NegInfinity != nil || sv.NaN != nil || sv.NoDate != nil {
+		return "", false
+	}
+	if sv.Null == nil {
+		return "", true
+	}
+	m := sv.Null.Marker
+	if m == "" || strings.Contains(m, "|") {
+		return "", false
+	}
+	return m, true
+}
+
 func dateTimeField(f Field) (date, timestamp bool) {
-	if f.Fixed || f.SpecialValues != nil {
+	if _, ok := nullMarkerOf(f); f.Fixed || !ok {
 		return false, false
 	}
 	switch f.Type {
@@ -260,33 +287,46 @@ func encodeDateTimeColumn(raw string, f Field) (string, bool) {
 	if !strings.Contains(raw, "|") {
 		return "", false
 	}
-	first, _, _ := strings.Cut(raw, "|")
+	marker, _ := nullMarkerOf(f)
+	cells := strings.Split(raw, "|")
+	first := ""
+	for _, c := range cells {
+		if marker == "" || c != marker {
+			first = c
+			break
+		}
+	}
 	l, ok := detectDTLayout(first, f)
 	if !ok {
 		return "", false
 	}
-	if enc, ok := encodeDateTimeWith(raw, l); ok {
+	if enc, ok := encodeDateTimeWith(cells, raw, l, marker); ok {
 		return enc, true
 	}
 	if l.date {
 		return "", false
 	}
 	l.trimmed, l.frac = true, 0
-	return encodeDateTimeWith(raw, l)
+	return encodeDateTimeWith(cells, raw, l, marker)
 }
 
-func encodeDateTimeWith(raw string, l dtLayout) (string, bool) {
+func encodeDateTimeWith(cells []string, raw string, l dtLayout, marker string) (string, bool) {
 	var out strings.Builder
 	out.WriteString(l.token())
 	var prev int64
 	var scratch [20]byte
-	for i, s := range strings.Split(raw, "|") {
+	values := 0
+	for _, s := range cells {
+		out.WriteByte('|')
+		if marker != "" && s == marker {
+			out.WriteByte('N')
+			continue
+		}
 		n, ok := l.parse(s)
 		if !ok {
 			return "", false
 		}
-		out.WriteByte('|')
-		if i == 0 {
+		if values == 0 {
 			out.Write(strconv.AppendInt(scratch[:0], n, 10))
 		} else {
 			if (prev > 0 && n < math.MinInt64+prev) || (prev < 0 && n > math.MaxInt64+prev) {
@@ -295,8 +335,9 @@ func encodeDateTimeWith(raw string, l dtLayout) (string, bool) {
 			out.Write(strconv.AppendInt(scratch[:0], n-prev, 10))
 		}
 		prev = n
+		values++
 	}
-	if out.Len() >= len(raw) {
+	if values == 0 || out.Len() >= len(raw) {
 		return "", false
 	}
 	return out.String(), true
@@ -314,20 +355,31 @@ func decodeDateTimeColumn(encoded string, records int, f Field) (string, error) 
 	if date, ts := dateTimeField(f); (l.date && !date) || (!l.date && !ts) {
 		return "", fmt.Errorf("layout does not match field type %s", f.Type)
 	}
+	marker, _ := nullMarkerOf(f)
 	var out strings.Builder
 	var prev int64
 	var scratch [20]byte
+	values := 0
 	for i, s := range strings.Split(body, "|") {
+		if i > 0 {
+			out.WriteByte('|')
+		}
+		if s == "N" {
+			if marker == "" {
+				return "", fmt.Errorf("NULL cell in a field with no NULL marker")
+			}
+			out.WriteString(marker)
+			continue
+		}
 		n, err := strconv.ParseInt(s, 10, 64)
 		if err != nil || string(strconv.AppendInt(scratch[:0], n, 10)) != s {
 			return "", fmt.Errorf("invalid signed integer")
 		}
-		if i > 0 {
+		if values > 0 {
 			if (n > 0 && prev > math.MaxInt64-n) || (n < 0 && prev < math.MinInt64-n) {
 				return "", fmt.Errorf("integer overflow")
 			}
 			n += prev
-			out.WriteByte('|')
 		}
 		text, ok := l.format(n)
 		if !ok {
@@ -335,6 +387,10 @@ func decodeDateTimeColumn(encoded string, records int, f Field) (string, error) 
 		}
 		out.WriteString(text)
 		prev = n
+		values++
+	}
+	if values == 0 {
+		return "", fmt.Errorf("no date/time value")
 	}
 	return out.String(), nil
 }
