@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/processors"
@@ -121,17 +122,31 @@ func stampIntegrity(data []byte) (out []byte, notes []string, err error) {
 // recompress compresses plain rows back with the same algorithm at its
 // default level (the level is not recorded in the packet, so the original
 // one cannot be restored — same defaults the pipeline exporter uses).
+//
+// A column delta name ("zstd-col-delta-v1") is not a codec: the suffix says
+// the columns were delta-encoded before the base codec ran. Handing the full
+// name to the compressor made it fall back to plain zstd and label ordinary
+// columns as deltas, so the stamped file failed re-validation. The deltas
+// are re-applied here with the base codec, choosing between the full and the
+// integer-only encoding the way the exporter does.
 func recompress(pkt *packet.DataPacket, algo string) error {
 	pkt.MaterializeRows()
 	rows := make([]string, len(pkt.Data.Rows))
 	for i, r := range pkt.Data.Rows {
 		rows[i] = r.Value
 	}
+	base, columnDelta := strings.CutSuffix(algo, packet.ColumnDeltaV1Suffix)
 	level := 3
-	if algo == "kanzi" {
+	if base == "kanzi" {
 		level = 6
 	}
-	blob, _, err := processors.CompressDataForTdtpAlgo(rows, algo, level)
+	var blob string
+	var err error
+	if columnDelta {
+		blob, err = compressColumnDeltas(pkt, rows, base, level)
+	} else {
+		blob, _, err = processors.CompressDataForTdtpAlgo(rows, base, level)
+	}
 	if err != nil {
 		return err
 	}
@@ -140,6 +155,37 @@ func recompress(pkt *packet.DataPacket, algo string) error {
 	pkt.Data.Rows = []packet.Row{{Value: blob}}
 	packet.BumpVersion(pkt, "1.2")
 	return nil
+}
+
+// compressColumnDeltas re-encodes the columns of a packet that arrived as
+// column delta and compresses them with the base codec, keeping the smaller
+// of the full and the integer-only encoding (as the exporter does). The
+// data is the same as on input, so an encoding must exist; if none does,
+// the packet cannot keep its compression name and that is an error.
+func compressColumnDeltas(pkt *packet.DataPacket, cols []string, base string, level int) (string, error) {
+	if pkt.Data.Layout != packet.LayoutColumns {
+		return "", fmt.Errorf("column delta needs the columns layout")
+	}
+	full, ok := packet.EncodeColumnDeltas(pkt.Schema, cols)
+	if !ok {
+		return "", fmt.Errorf("column delta: no column can be delta-encoded after stamping")
+	}
+	best, _, err := processors.CompressDataForTdtpAlgo(full, base, level)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(full[0], "2") {
+		if ints, ok := packet.EncodeIntegerColumnDeltas(pkt.Schema, cols); ok {
+			candidate, _, err := processors.CompressDataForTdtpAlgo(ints, base, level)
+			if err != nil {
+				return "", err
+			}
+			if len(candidate) < len(best) {
+				best = candidate
+			}
+		}
+	}
+	return best, nil
 }
 
 // stripIntegrity parses a fresh packet, removes all xxh3 stamps, resolves

@@ -14,6 +14,14 @@ All notable changes to tdtp-framework are documented in this file.
   message that did not name the cause. Readers 1.28.0 and older keep the old
   message.
 
+### Fixed
+
+- `tdtp-validate --stamp-integrity` now stamps files exported with
+  `--column-delta` (`compression` ending in `-col-delta-v1`, Zstd or Kanzi).
+  It re-encodes the column deltas and compresses them with the base codec.
+  In 1.28.0 it passed the suffixed name to the compressor, which fell back to
+  plain Zstd, so re-validation rejected the result and no file was written.
+
 ## [1.28.0] - 2026-12-18
 
 ### Added — optional delta preprocessing for compressed columnar exports
