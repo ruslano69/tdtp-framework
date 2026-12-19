@@ -8,8 +8,10 @@ package validate
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -272,4 +274,86 @@ func TestStamp_RepairsVersionWithoutIntegrity(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustBeValid(t, "repaired.xml", string(data))
+}
+
+// columnDeltaXML builds a columns-layout packet compressed as column delta
+// the way the exporter writes it: transpose, delta-encode, compress with the
+// base codec, then name the codec with the delta suffix.
+func columnDeltaXML(t *testing.T, base string) string {
+	t.Helper()
+	schema := packet.Schema{Fields: []packet.Field{
+		{Name: "id", Type: "INTEGER", Key: true},
+		{Name: "day", Type: "DATE"},
+		{Name: "note", Type: "TEXT"},
+	}}
+	var rows [][]string
+	for i := 1; i <= 60; i++ {
+		rows = append(rows, []string{
+			strconv.Itoa(1000 + 3*i),
+			fmt.Sprintf("2026-12-%02d", 1+i%28),
+			"note " + strconv.Itoa(i),
+		})
+	}
+	gen := packet.NewGenerator()
+	pkts, err := gen.GenerateReference("orders", schema, rows)
+	if err != nil {
+		t.Fatalf("GenerateReference: %v", err)
+	}
+	pkt := pkts[0]
+	pkt.MaterializeRows()
+	packet.EnsureColumnar(pkt)
+	cols := make([]string, len(pkt.Data.Rows))
+	for i, r := range pkt.Data.Rows {
+		cols[i] = r.Value
+	}
+	prepared, ok := packet.EncodeColumnDeltas(pkt.Schema, cols)
+	if !ok {
+		t.Fatal("EncodeColumnDeltas: nothing encoded")
+	}
+	level := 3
+	if base == "kanzi" {
+		level = 6
+	}
+	blob, _, err := processors.CompressDataForTdtpAlgo(prepared, base, level)
+	if err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	pkt.Data.Compression = base + packet.ColumnDeltaV1Suffix
+	pkt.Data.Checksum = processors.ComputeChecksum([]byte(blob))
+	pkt.Data.Rows = []packet.Row{{Value: blob}}
+	packet.BumpVersion(pkt, "1.2")
+	out, err := gen.ToXML(pkt, true)
+	if err != nil {
+		t.Fatalf("ToXML: %v", err)
+	}
+	return string(out)
+}
+
+// TestStamp_ColumnDelta: stamping a column delta file must keep the delta
+// form with its own base codec and pass strict re-validation (it used to
+// hand the suffixed name to the compressor, which fell back to plain zstd).
+func TestStamp_ColumnDelta(t *testing.T) {
+	for _, base := range []string{"zstd", "kanzi"} {
+		t.Run(base, func(t *testing.T) {
+			in := columnDeltaXML(t, base)
+			mustBeValid(t, "delta-"+base+".xml", in)
+			want := parseRows(t, in)
+
+			rep, err := processFileContent("delta-"+base+".xml", in, true, false)
+			if err != nil {
+				t.Fatalf("stamp refused or produced an invalid file: %v (%v)", err, rep)
+			}
+			out, _, err := stampIntegrity([]byte(in))
+			if err != nil {
+				t.Fatalf("stampIntegrity: %v", err)
+			}
+			doc := string(out)
+			mustContain(t, doc, `version="1.4"`)
+			mustContain(t, doc, `compression="`+base+packet.ColumnDeltaV1Suffix+`"`)
+			mustContain(t, doc, "xxh3=")
+			if !equalRows(parseRows(t, doc), want) {
+				t.Errorf("stamped column delta data differs from input rows")
+			}
+		})
+	}
 }
