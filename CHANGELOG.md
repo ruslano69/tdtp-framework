@@ -22,6 +22,14 @@ All notable changes to tdtp-framework are documented in this file.
   In 1.28.0 it passed the suffixed name to the compressor, which fell back to
   plain Zstd, so re-validation rejected the result and no file was written.
 
+### Removed
+
+- The `SLSA Go releaser` workflow. It was the unconfigured GitHub template
+  (no `.slsa-goreleaser.yml`, Go 1.17, slsa-github-generator v1.4.0) and
+  failed on every tag since 1.8.1, the last ones because GitHub refuses its
+  deprecated `actions/upload-artifact` v3. Release files are published by the
+  `Release` workflow, which is unchanged.
+
 ## [1.28.0] - 2026-12-18
 
 ### Added — optional delta preprocessing for compressed columnar exports
