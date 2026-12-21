@@ -2,7 +2,7 @@
 
 All notable changes to tdtp-framework are documented in this file.
 
-## [Unreleased]
+## [1.28.1] - 2026-12-21
 
 ### Changed
 
