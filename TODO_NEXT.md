@@ -27,7 +27,7 @@ form behind a flag) is the first change made after it was lifted.
 
 ---
 
-## Current state — v1.28.1
+## Current state — v1.28.2
 
 ### Closed sprints
 
@@ -72,6 +72,7 @@ form behind a flag) is the first change made after it was lifted.
 | v1.27.1 | Masking: a misspelt masked field fails the run, masked columns retyped to `TEXT`, patterns `initials`, `hash`, `blank` |
 | v1.28.0 | `--column-delta`: optional integer delta step for compressed columnar exports (`zstd-col-delta-v1`, `kanzi-col-delta-v1`) |
 | v1.28.1 | `tdtp-validate --stamp-integrity` on column delta files, a reader names an unknown zstd/kanzi variant, SLSA template workflow removed |
+| v1.28.2 | PostgreSQL arrays, ranges and generated columns export and load back; `--readonly-fields` applies to every database |
 
 **The v1.5 encryption redesign is done** — shipped in v1.18.0, 2026-07-22. Its
 ~290-line design writeup lived on in this file for a month after the fact, which
