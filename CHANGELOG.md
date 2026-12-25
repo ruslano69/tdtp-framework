@@ -2,7 +2,7 @@
 
 All notable changes to tdtp-framework are documented in this file.
 
-## [Unreleased]
+## [1.28.2] - 2026-12-25
 
 ### Fixed
 
@@ -15,7 +15,6 @@ All notable changes to tdtp-framework are documented in this file.
 - PostgreSQL: ranges, `interval`, bit strings and geometry are written in
   PostgreSQL's own text form. They failed or came out as the fields of a Go
   structure, depending on the other columns of the table.
-
 - PostgreSQL: a packet can be loaded into a table with generated columns. The
   import wrote them like any other column and PostgreSQL refused with `cannot
   insert a non-DEFAULT value into column` (SQLSTATE 428C9). `GENERATED ALWAYS
