@@ -4,6 +4,12 @@ All notable changes to tdtp-framework are documented in this file.
 
 ## [1.28.2] - 2026-12-25
 
+**Matters most for synchronising tables.** `--sync-incremental` works with an
+identity column as the tracking field on MS SQL Server, and PostgreSQL tables
+with arrays or generated columns can be moved out and loaded back. To move a
+table together with an identity or `GENERATED ALWAYS` key, export it with
+`--readonly-fields`; the tracking field is exported without it.
+
 ### Fixed
 
 - PostgreSQL: a table with an array column can be exported and loaded back.
