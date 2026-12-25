@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/audit"
 	"github.com/ruslano69/tdtp-framework/pkg/cli/commands"
 	"github.com/ruslano69/tdtp-framework/pkg/cliconfig"
@@ -28,6 +29,7 @@ func loadConfigs(d *Deps, cmdName string) (*adapters.Config, commands.BrokerConf
 // Same engine as v1 (commands.ExportToBroker).
 type exportBrokerCommand struct {
 	Base
+	readonly      bool
 	p             processorFlags
 	table         string
 	compress      bool
@@ -53,6 +55,7 @@ Sends packets to the queue named in the config (never from flags).
 Needs --config with database and broker sections.`
 	fs := newCommandFlagSet("export-broker")
 	fs.StringVar(&c.table, "table", "", "table to export (required)")
+	fs.BoolVar(&c.readonly, "readonly-fields", false, "include read-only (computed/identity) columns")
 	fs.BoolVar(&c.compress, "compress", false, "compress with zstd/kanzi")
 	fs.IntVar(&c.compressLevel, "compress-level", 3, "compression level")
 	fs.StringVar(&c.compressAlgo, "compress-algo", "zstd", "compression algorithm")
@@ -131,6 +134,7 @@ func (c *exportBrokerCommand) Run(ctx context.Context, d *Deps, out Output, args
 		mercuryURL = yamlCfg.Security.MercuryURL
 	}
 	brokerCfg := bcc
+	ctx = base.WithIncludeReadOnlyFields(ctx, c.readonly)
 	err = commands.ExportToBrokerWithOptions(ctx, adb, &brokerCfg, c.table, query,
 		commands.BrokerExportOptions{
 			Compress:      c.compress,

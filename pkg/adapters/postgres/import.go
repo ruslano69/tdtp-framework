@@ -316,21 +316,26 @@ func (a *Adapter) importWithInsert(ctx context.Context, pkt *packet.DataPacket, 
 		quotedTable = QuoteIdentifier(a.schema) + "." + quotedTable
 	}
 
+	cols, err := a.resolveImportColumns(ctx, pkt.Header.TableName, pkt.Schema)
+	if err != nil {
+		return err
+	}
+
 	// Строим список колонок
-	columns := make([]string, 0, len(pkt.Schema.Fields))
-	for _, field := range pkt.Schema.Fields {
-		columns = append(columns, QuoteIdentifier(field.Name))
+	columns := make([]string, 0, len(cols.write))
+	for _, j := range cols.write {
+		columns = append(columns, QuoteIdentifier(pkt.Schema.Fields[j].Name))
 	}
 
 	// Строим INSERT запрос
-	insertSQL := fmt.Sprintf("INSERT INTO %s (%s) VALUES ", quotedTable, strings.Join(columns, ", "))
+	insertSQL := fmt.Sprintf("INSERT INTO %s (%s) %sVALUES ", quotedTable, strings.Join(columns, ", "), cols.overriding)
 
 	// Добавляем ON CONFLICT в зависимости от стратегии
-	onConflict := a.buildOnConflictClause(pkt.Schema, strategy)
+	onConflict := a.buildOnConflictClause(cols.conflict, strategy)
 
 	// Вставляем батчами по 1000 строк
 	batchSize := 1000
-	numFields := len(pkt.Schema.Fields)
+	numFields := len(cols.write)
 
 	// Предвычисляем плейсхолдеры для полного батча (строятся один раз)
 	buildPlaceholders := func(rowCount int) string {
@@ -368,8 +373,11 @@ func (a *Adapter) importWithInsert(ctx context.Context, pkt *packet.DataPacket, 
 
 		for _, row := range batch {
 			values := sharedRowParser.GetRowValues(row)
-			for j, val := range values {
-				args = append(args, a.convertValue(val, pkt.Schema.Fields[j]))
+			if len(values) != len(pkt.Schema.Fields) {
+				return fmt.Errorf("row has %d values, schema has %d fields", len(values), len(pkt.Schema.Fields))
+			}
+			for _, j := range cols.write {
+				args = append(args, a.convertValue(values[j], pkt.Schema.Fields[j]))
 			}
 		}
 
@@ -440,9 +448,13 @@ func (a *Adapter) importWithCopy(ctx context.Context, pkt *packet.DataPacket) er
 	}
 
 	// Используем CopyFrom для bulk insert
-	columnNames := make([]string, 0, len(pkt.Schema.Fields))
-	for _, field := range pkt.Schema.Fields {
-		columnNames = append(columnNames, field.Name)
+	cols, err := a.resolveImportColumns(ctx, pkt.Header.TableName, pkt.Schema)
+	if err != nil {
+		return err
+	}
+	columnNames := make([]string, 0, len(cols.write))
+	for _, j := range cols.write {
+		columnNames = append(columnNames, pkt.Schema.Fields[j].Name)
 	}
 
 	decodeArray, err := a.copyArrayDecoder(ctx, pkt.Header.TableName, pkt.Schema.Fields)
@@ -454,15 +466,19 @@ func (a *Adapter) importWithCopy(ctx context.Context, pkt *packet.DataPacket) er
 	rows := make([][]any, 0, len(pkt.Data.Rows))
 	for _, row := range pkt.Data.Rows {
 		values := sharedRowParser.GetRowValues(row)
-		rowData := make([]any, len(values))
+		if len(values) != len(pkt.Schema.Fields) {
+			return fmt.Errorf("row has %d values, schema has %d fields", len(values), len(pkt.Schema.Fields))
+		}
+		rowData := make([]any, len(cols.write))
 
-		for i, val := range values {
-			rowData[i] = a.convertValue(val, pkt.Schema.Fields[i])
+		for n, j := range cols.write {
+			val := a.convertValue(values[j], pkt.Schema.Fields[j])
 			if decodeArray != nil {
-				if rowData[i], err = decodeArray(i, rowData[i]); err != nil {
+				if val, err = decodeArray(j, val); err != nil {
 					return fmt.Errorf("failed to COPY data: %w", err)
 				}
 			}
+			rowData[n] = val
 		}
 
 		rows = append(rows, rowData)

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/core/tdtql"
@@ -15,9 +16,8 @@ import (
 // значения идут через тот же pgCellToTDTP, что и readRowsWithSQL, поэтому
 // потоковое и построчное чтение дают одни байты.
 //
-// Запрос — тот же SELECT *, что у ReadAllRows, и по той же причине: схема
-// сопоставляется с колонками ПО ПОЗИЦИИ (schema.Fields[i]), так что перечислять
-// колонки в другом порядке нельзя.
+// Колонки перечислены по схеме, а не через SELECT *: read-only поля из неё уже
+// убраны, а сопоставление идёт ПО ПОЗИЦИИ (schema.Fields[i]).
 //
 // Соединение берётся из пула на всю выгрузку. На большой таблице это минуты, и
 // для боевой базы это заметнее, чем для файла: одно соединение из пула занято.
@@ -27,7 +27,11 @@ func (a *Adapter) ReadAllRowsStream(ctx context.Context, tableName string, pkgSc
 	if a.schema != "public" {
 		quotedTable = QuoteIdentifier(a.schema) + "." + quotedTable
 	}
-	query := fmt.Sprintf("SELECT * FROM %s", quotedTable)
+	columns := make([]string, 0, len(pkgSchema.Fields))
+	for _, field := range pkgSchema.Fields {
+		columns = append(columns, QuoteIdentifier(field.Name))
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s", strings.Join(columns, ", "), quotedTable)
 
 	rows, err := a.pool.Query(ctx, query, textResultFormats())
 	if err != nil {

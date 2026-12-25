@@ -59,7 +59,8 @@ func (a *Adapter) ExportTableIncremental(ctx context.Context, tableName string, 
 // Реализует base.SchemaReader интерфейс
 func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.Schema, error) {
 	tableName = tdtql.StripBrackets(tableName)
-	query := fmt.Sprintf("PRAGMA table_info(\"%s\")", tableName) //nolint:gocritic // SQL identifier quoting, not Go string quoting
+	// table_xinfo, а не table_info: вторая не показывает генерируемые колонки
+	query := fmt.Sprintf("PRAGMA table_xinfo(\"%s\")", tableName) //nolint:gocritic // SQL identifier quoting, not Go string quoting
 
 	rows, err := a.db.QueryContext(ctx, query)
 	if err != nil {
@@ -77,16 +78,21 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 			notNull   int
 			dfltValue sql.NullString
 			pk        int
+			hidden    int // 1 — служебная колонка виртуальной таблицы, 2/3 — GENERATED VIRTUAL/STORED
 		)
 
-		if err := rows.Scan(&cid, &name, &dataType, &notNull, &dfltValue, &pk); err != nil {
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &dfltValue, &pk, &hidden); err != nil {
 			return packet.Schema{}, fmt.Errorf("failed to scan column info: %w", err)
+		}
+		if hidden == 1 {
+			continue
 		}
 
 		field, err := BuildFieldFromColumn(name, dataType, pk == 1)
 		if err != nil {
 			return packet.Schema{}, fmt.Errorf("failed to build field: %w", err)
 		}
+		field.ReadOnly = hidden == 2 || hidden == 3
 
 		// SQLite не хранит ограничения длины для TEXT полей
 		// Оставляем Length = 0, что означает "неограниченная длина"

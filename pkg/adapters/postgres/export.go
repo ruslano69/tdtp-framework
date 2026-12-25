@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/core/tdtql"
 )
@@ -24,7 +25,8 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 			numeric_precision,
 			numeric_scale,
 			is_nullable,
-			column_default
+			column_default,
+			is_generated = 'ALWAYS' OR coalesce(identity_generation = 'ALWAYS', false)
 		FROM information_schema.columns
 		WHERE table_schema = $1
 		  AND table_name = $2
@@ -54,9 +56,10 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 			numScale     *int
 			isNullable   string
 			columnDef    *string
+			readOnly     bool
 		)
 
-		if err := rows.Scan(&columnName, &dataType, &charMaxLen, &numPrecision, &numScale, &isNullable, &columnDef); err != nil {
+		if err := rows.Scan(&columnName, &dataType, &charMaxLen, &numPrecision, &numScale, &isNullable, &columnDef, &readOnly); err != nil {
 			return packet.Schema{}, fmt.Errorf("failed to scan column info: %w", err)
 		}
 
@@ -82,6 +85,9 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 		if err != nil {
 			return packet.Schema{}, fmt.Errorf("failed to build field %s: %w", columnName, err)
 		}
+		// Значения таких колонок сервер ставит сам и чужие отвергает. GENERATED
+		// BY DEFAULT и serial к ним не относятся: в них писать можно.
+		field.ReadOnly = readOnly
 
 		fields = append(fields, field)
 	}
@@ -349,6 +355,10 @@ func (a *Adapter) ExportTableIncremental(ctx context.Context, tableName string, 
 	// Если нет данных, возвращаем пустой результат
 	if len(dataRows) == 0 {
 		return []*packet.DataPacket{}, incrementalConfig.InitialValue, nil
+	}
+	pkgSchema, dataRows, err = base.DropReadOnlyFields(base.WithKeptField(ctx, incrementalConfig.TrackingField), tableName, pkgSchema, dataRows)
+	if err != nil {
+		return nil, "", err
 	}
 
 	// Генерируем пакеты

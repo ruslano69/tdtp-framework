@@ -60,7 +60,7 @@ type ValueRenderer interface {
 
 // RowPostProcessor — опциональный интерфейс для постобработки строк после чтения.
 // Адаптеры реализуют его когда нужна специфичная фильтрация столбцов
-// (например, MSSQL фильтрует read-only поля: identity, computed, timestamp).
+// (read-only поля убирает сам ExportHelper, для них интерфейс не нужен).
 // ExportHelper проверяет DataReader на реализацию этого интерфейса
 // и вызывает PostProcessRows перед сборкой пакетов.
 type RowPostProcessor interface {
@@ -139,6 +139,14 @@ func (h *ExportHelper) newGenerator() *packet.Generator {
 	return g
 }
 
+// postProcess применяет фильтр адаптера, если он есть, и убирает read-only поля.
+func (h *ExportHelper) postProcess(ctx context.Context, tableName string, schema packet.Schema, rows [][]string) (packet.Schema, [][]string, error) {
+	if pp, ok := h.dataReader.(RowPostProcessor); ok {
+		schema, rows = pp.PostProcessRows(ctx, schema, rows)
+	}
+	return DropReadOnlyFields(ctx, tableName, schema, rows)
+}
+
 // ExportTable экспортирует всю таблицу в TDTP reference пакеты
 // Общая реализация для всех адаптеров
 func (h *ExportHelper) ExportTable(ctx context.Context, tableName string) ([]*packet.DataPacket, error) {
@@ -154,9 +162,10 @@ func (h *ExportHelper) ExportTable(ctx context.Context, tableName string) ([]*pa
 		return nil, err
 	}
 
-	// 3. Постобработка (опционально): адаптер может отфильтровать столбцы (например, MSSQL read-only)
-	if pp, ok := h.dataReader.(RowPostProcessor); ok {
-		schema, rows = pp.PostProcessRows(ctx, schema, rows)
+	// 3. Постобработка: фильтр адаптера (если есть) и read-only поля
+	schema, rows, err = h.postProcess(ctx, tableName, schema, rows)
+	if err != nil {
+		return nil, err
 	}
 
 	// 4. Генерируем reference пакеты
@@ -265,9 +274,10 @@ func (h *ExportHelper) ExportTableWithQuery(
 			// Выполняем SQL запрос с filtered schema (количество колонок совпадает)
 			rows, err := h.dataReader.ReadRowsWithSQL(ctx, adaptedSQL, pkgSchema)
 			if err == nil {
-				// Постобработка (опционально): фильтрация read-only полей и т.п.
-				if pp, ok := h.dataReader.(RowPostProcessor); ok {
-					pkgSchema, rows = pp.PostProcessRows(ctx, pkgSchema, rows)
+				// Постобработка: фильтрация read-only полей и т.п.
+				pkgSchema, rows, err = h.postProcess(ctx, tableName, pkgSchema, rows)
+				if err != nil {
+					return nil, err
 				}
 
 				queryContext := h.createQueryContextForSQL(ctx, query, rows, tableName)
@@ -317,9 +327,10 @@ func (h *ExportHelper) ExportTableWithQuery(
 		filteredSchema = pkgSchema
 	}
 
-	// Постобработка (опционально): фильтрация read-only полей и т.п.
-	if pp, ok := h.dataReader.(RowPostProcessor); ok {
-		filteredSchema, filteredRows = pp.PostProcessRows(ctx, filteredSchema, filteredRows)
+	// Постобработка: фильтрация read-only полей и т.п.
+	filteredSchema, filteredRows, err = h.postProcess(ctx, tableName, filteredSchema, filteredRows)
+	if err != nil {
+		return nil, err
 	}
 
 	// Генерируем Response пакеты с QueryContext
@@ -429,6 +440,10 @@ func (h *ExportHelper) ExportTableIncremental(
 	// Если нет данных, возвращаем пустой результат
 	if len(rows) == 0 {
 		return []*packet.DataPacket{}, incrementalConfig.InitialValue, nil
+	}
+	pkgSchema, rows, err = DropReadOnlyFields(WithKeptField(ctx, incrementalConfig.TrackingField), tableName, pkgSchema, rows)
+	if err != nil {
+		return nil, "", err
 	}
 
 	// Генерируем пакеты

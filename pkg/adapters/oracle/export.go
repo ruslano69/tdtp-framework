@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 )
 
@@ -32,7 +33,11 @@ func (a *Adapter) GetTableSchema(ctx context.Context, name string) (packet.Schem
 	const query = `SELECT c.COLUMN_NAME, c.DATA_TYPE, c.CHAR_LENGTH,
 		c.DATA_PRECISION, c.DATA_SCALE, c.NULLABLE,
 		CASE WHEN pk.COLUMN_NAME IS NULL THEN 0 ELSE 1 END,
-		c.IDENTITY_COLUMN, c.VIRTUAL_COLUMN
+		CASE WHEN EXISTS (
+			SELECT 1 FROM ALL_TAB_IDENTITY_COLS i
+			WHERE i.OWNER = c.OWNER AND i.TABLE_NAME = c.TABLE_NAME
+				AND i.COLUMN_NAME = c.COLUMN_NAME AND i.GENERATION_TYPE = 'ALWAYS'
+		) THEN 'YES' ELSE 'NO' END, c.VIRTUAL_COLUMN
 		FROM ALL_TAB_COLS c
 		LEFT JOIN (
 			SELECT cc.OWNER, cc.TABLE_NAME, cc.COLUMN_NAME
@@ -242,6 +247,10 @@ func (a *Adapter) ExportTableIncremental(ctx context.Context, table string, cfg 
 		return []*packet.DataPacket{}, cfg.InitialValue, nil
 	}
 	last := data[len(data)-1][index]
+	schema, data, err = base.DropReadOnlyFields(base.WithKeptField(ctx, schema.Fields[index].Name), table, schema, data)
+	if err != nil {
+		return nil, "", err
+	}
 	packets, err := packet.NewGenerator().GenerateReference(table, schema, data)
 	return packets, last, err
 }

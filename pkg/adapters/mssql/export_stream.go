@@ -15,14 +15,14 @@ import (
 // Разница в том, что таблица никогда не существует в памяти целиком.
 //
 // Read-only колонки отсекаются ЗДЕСЬ, на уровне SELECT, а не хуком после
-// чтения. Обычный путь зовёт PostProcessRows, когда все строки уже собраны;
+// чтения. Обычный путь зовёт base.DropReadOnlyFields, когда все строки уже собраны;
 // потоку фильтровать постфактум нечего — строка ушла потребителю и упакована.
 // Поэтому фильтр применяется к схеме заранее, отфильтрованная схема
 // возвращается вызывающему, и сервер эти колонки просто не присылает.
 func (a *Adapter) ReadAllRowsStream(ctx context.Context, tableName string, pkgSchema packet.Schema) (packet.Schema, <-chan []string, <-chan error, error) {
-	// filterReadOnlyFields умеет работать без строк: он индексный, и на nil
+	// base.FilterReadOnlyFields умеет работать без строк: он индексный, и на nil
 	// возвращает только отфильтрованную схему.
-	effective, _ := filterReadOnlyFields(pkgSchema, nil, getIncludeReadOnlyFromContext(ctx))
+	effective, _ := base.FilterReadOnlyFields(ctx, pkgSchema, nil)
 
 	if len(effective.Fields) == 0 {
 		return effective, nil, nil, fmt.Errorf("no exportable columns in %q: every field is read-only (use --readonly-fields)", tableName)

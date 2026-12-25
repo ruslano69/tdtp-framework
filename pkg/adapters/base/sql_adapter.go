@@ -376,13 +376,15 @@ func firstWritableColumn(schema packet.Schema) string {
 }
 
 // firstWritableFieldName возвращает имя первого не-read-only поля, без квотирования.
+// Ключ годится и read-only (identity): из пакета его могут убрать, но порядок
+// строк задаёт именно он.
 //
 // Отдельно от firstWritableColumn, потому что у вызывающих разные диалекты:
 // MSSQL нужны скобки, а ExportTableWithQuery подставляет имя в packet.OrderBy,
 // где квотированием занимается генератор.
 func firstWritableFieldName(schema packet.Schema) string {
 	for _, f := range schema.Fields {
-		if !f.ReadOnly {
+		if !f.ReadOnly || f.Key {
 			return f.Name
 		}
 	}
