@@ -16,6 +16,12 @@ All notable changes to tdtp-framework are documented in this file.
   PostgreSQL's own text form. They failed or came out as the fields of a Go
   structure, depending on the other columns of the table.
 
+- PostgreSQL: a packet can be loaded into a table with generated columns. The
+  import wrote them like any other column and PostgreSQL refused with `cannot
+  insert a non-DEFAULT value into column` (SQLSTATE 428C9). `GENERATED ALWAYS
+  AS (...) STORED` columns are now left to the server; for `GENERATED ALWAYS AS
+  IDENTITY` the value from the packet is kept.
+
 ### Changed
 
 - **The text of an array in a packet changes from `["a","b"]` to `{a,b}`.**

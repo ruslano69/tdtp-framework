@@ -77,6 +77,21 @@ What happens on import:
 - **Into any other database** the value stays text. An array is not JSON:
   `{a,b}` has to be parsed as a PostgreSQL array literal.
 
+**Columns PostgreSQL fills by itself**
+
+- `GENERATED ALWAYS AS (...) STORED`: the packet carries the value, so other
+  databases get it, but import into a table where the column is generated
+  leaves it out and PostgreSQL computes it again. A table the import creates
+  has an ordinary column with the exported value.
+- `GENERATED ALWAYS AS IDENTITY`: the value from the packet is kept
+  (`OVERRIDING SYSTEM VALUE`), so references to the row stay valid. The
+  sequence behind the column is not moved: before inserting new rows, set it
+  with `setval`.
+
+The export always includes these columns. This differs from the MSSQL adapter,
+which leaves identity, computed and `timestamp` columns out unless
+`--readonly-fields` is given; that flag has no effect on PostgreSQL.
+
 A JSON list inside a `json`/`jsonb` column is not an array and stays JSON.
 
 Versions up to 1.28.1 did not follow this. A table that had an array and no
