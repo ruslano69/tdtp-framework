@@ -1,8 +1,10 @@
 package mssql
 
 import (
+	"context"
 	"testing"
 
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 )
 
@@ -23,7 +25,7 @@ func streamSchema() packet.Schema {
 // Если это сломается, поток начнёт запрашивать read-only колонки и объявлять
 // их в заголовке — то есть разойдётся с обычным экспортом, который их режет.
 func TestFilterReadOnlyFields_WorksWithoutRows(t *testing.T) {
-	got, rows := filterReadOnlyFields(streamSchema(), nil, false)
+	got, rows := base.FilterReadOnlyFields(base.WithIncludeReadOnlyFields(context.Background(), false), streamSchema(), nil)
 
 	if len(rows) != 0 {
 		t.Errorf("на nil-строках вернулось %d строк", len(rows))
@@ -41,7 +43,7 @@ func TestFilterReadOnlyFields_WorksWithoutRows(t *testing.T) {
 
 // С --readonly-fields схема остаётся полной — поток обязан вести себя так же.
 func TestFilterReadOnlyFields_KeepsAllWhenAsked(t *testing.T) {
-	got, _ := filterReadOnlyFields(streamSchema(), nil, true)
+	got, _ := base.FilterReadOnlyFields(base.WithIncludeReadOnlyFields(context.Background(), true), streamSchema(), nil)
 	if len(got.Fields) != 4 {
 		t.Errorf("полей %d, ожидалось 4 — read-only не должны отсекаться", len(got.Fields))
 	}
@@ -54,7 +56,7 @@ func TestFilterReadOnlyFields_AllReadOnlyLeavesNothing(t *testing.T) {
 		{Name: "ID", Type: "INTEGER", ReadOnly: true},
 		{Name: "Ver", Type: "TEXT", ReadOnly: true},
 	}}
-	got, _ := filterReadOnlyFields(all, nil, false)
+	got, _ := base.FilterReadOnlyFields(base.WithIncludeReadOnlyFields(context.Background(), false), all, nil)
 	if len(got.Fields) != 0 {
 		t.Errorf("осталось %d полей, ожидалось 0", len(got.Fields))
 	}

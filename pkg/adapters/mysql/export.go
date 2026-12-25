@@ -64,7 +64,8 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 			numeric_scale,
 			datetime_precision,
 			is_nullable,
-			column_key
+			column_key,
+			extra
 		FROM information_schema.columns
 		WHERE table_schema = DATABASE() AND table_name = ?
 		ORDER BY ordinal_position
@@ -87,9 +88,10 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 			dtPrec     sql.NullInt64
 			isNullable string
 			columnKey  string
+			extra      string
 		)
 
-		if err := rows.Scan(&columnName, &dataType, &charLength, &numPrec, &numScale, &dtPrec, &isNullable, &columnKey); err != nil {
+		if err := rows.Scan(&columnName, &dataType, &charLength, &numPrec, &numScale, &dtPrec, &isNullable, &columnKey, &extra); err != nil {
 			return packet.Schema{}, err
 		}
 
@@ -99,6 +101,12 @@ func (a *Adapter) GetTableSchema(ctx context.Context, tableName string) (packet.
 		if err != nil {
 			return packet.Schema{}, err
 		}
+
+		// "STORED GENERATED" / "VIRTUAL GENERATED"; "DEFAULT_GENERATED" — это
+		// обычная колонка с выражением в DEFAULT. AUTO_INCREMENT принимает
+		// чужие значения и read-only не считается.
+		upperExtra := strings.ToUpper(extra)
+		field.ReadOnly = strings.Contains(upperExtra, "STORED GENERATED") || strings.Contains(upperExtra, "VIRTUAL GENERATED")
 
 		// Разрядность дробной части хранится отдельной колонкой:
 		// data_type для datetime(6) — это просто "datetime", без параметров,

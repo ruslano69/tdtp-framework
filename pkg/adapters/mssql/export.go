@@ -12,26 +12,10 @@ import (
 	"github.com/ruslano69/tdtp-framework/pkg/core/tdtql"
 )
 
-// Context key для передачи флага includeReadOnly через контекст
-type contextKey string
-
-const includeReadOnlyFieldsKey contextKey = "includeReadOnlyFields"
-
-// WithIncludeReadOnlyFields добавляет флаг includeReadOnly в контекст
-// Используется CLI для передачи флага --readonly-fields в адаптер
+// WithIncludeReadOnlyFields — прежнее имя base.WithIncludeReadOnlyFields:
+// флаг --readonly-fields теперь общий для всех адаптеров.
 func WithIncludeReadOnlyFields(ctx context.Context, include bool) context.Context {
-	return context.WithValue(ctx, includeReadOnlyFieldsKey, include)
-}
-
-// getIncludeReadOnlyFromContext извлекает флаг includeReadOnly из контекста
-// По умолчанию возвращает false (не экспортировать read-only поля)
-func getIncludeReadOnlyFromContext(ctx context.Context) bool {
-	if val := ctx.Value(includeReadOnlyFieldsKey); val != nil {
-		if boolVal, ok := val.(bool); ok {
-			return boolVal
-		}
-	}
-	return false // По умолчанию НЕ экспортируем read-only поля
+	return base.WithIncludeReadOnlyFields(ctx, include)
 }
 
 // ========== Schema Operations ==========
@@ -179,63 +163,9 @@ func isReadOnlyField(isTimestamp, isComputed, isIdentity bool) bool {
 	return false
 }
 
-// filterReadOnlyFields фильтрует read-only поля из схемы и данных
-// Возвращает новую схему и отфильтрованные строки без read-only полей
-// Параметр includeReadOnly определяет, оставить (true) или удалить (false) read-only поля
-func filterReadOnlyFields(schema packet.Schema, rows [][]string, includeReadOnly bool) (packet.Schema, [][]string) {
-	// Если нужно включить read-only поля, возвращаем как есть
-	if includeReadOnly {
-		return schema, rows
-	}
-
-	// Находим индексы read-only полей
-	var keepIndices []int
-	var filteredFields []packet.Field
-
-	for i, field := range schema.Fields {
-		if !field.ReadOnly {
-			keepIndices = append(keepIndices, i)
-			filteredFields = append(filteredFields, field)
-		}
-	}
-
-	// Если все поля read-only или нет полей для удаления, возвращаем как есть
-	if len(keepIndices) == len(schema.Fields) {
-		return schema, rows
-	}
-
-	// Создаем новую схему без read-only полей
-	filteredSchema := packet.Schema{
-		Fields: filteredFields,
-	}
-
-	// Фильтруем данные
-	filteredRows := make([][]string, len(rows))
-	for i, row := range rows {
-		filteredRow := make([]string, len(keepIndices))
-		for j, idx := range keepIndices {
-			if idx < len(row) {
-				filteredRow[j] = row[idx]
-			}
-		}
-		filteredRows[i] = filteredRow
-	}
-
-	return filteredSchema, filteredRows
-}
-
 // GetTableNames and TableExists are implemented in adapter.go
 
 // ========== Export Operations ==========
-
-// PostProcessRows реализует base.RowPostProcessor.
-// Вызывается base.ExportHelper после чтения строк для фильтрации read-only полей.
-// Read-only поля MSSQL: identity (auto-increment), computed columns, timestamp/rowversion.
-// Поведение управляется флагом --readonly-fields через контекст.
-func (a *Adapter) PostProcessRows(ctx context.Context, schema packet.Schema, rows [][]string) (packet.Schema, [][]string) {
-	includeReadOnly := getIncludeReadOnlyFromContext(ctx)
-	return filterReadOnlyFields(schema, rows, includeReadOnly)
-}
 
 // SetMaxMessageSize задаёт максимальный размер одного TDTP пакета (в байтах).
 // Вызывается из CLI при указании --packet-size.
@@ -267,7 +197,7 @@ func (a *Adapter) ExportTable(ctx context.Context, tableName string) ([]*packet.
 
 // ExportTableWithQuery экспортирует таблицу с фильтрацией через TDTQL
 // Делегирует в base.ExportHelper для устранения дублирования кода
-// Постобработка (read-only фильтрация) выполняется через PostProcessRows hook
+// Read-only поля убирает base.ExportHelper
 func (a *Adapter) ExportTableWithQuery(
 	ctx context.Context,
 	tableName string,

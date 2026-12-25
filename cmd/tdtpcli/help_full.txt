@@ -123,7 +123,8 @@ OPTIONS:
     --table <name>             Override target table name on import (default: table name from
                                packet header — the same table it was exported from)
     --strategy <name>          Import strategy: replace, ignore, fail, copy
-    --readonly-fields          Include read-only fields (timestamp, computed, identity)
+    --readonly-fields          Export the columns the database fills by itself too (identity,
+                               computed/generated, timestamp); left out by default, in every database
 
   Compression:
     --compress                 Enable compression. XXH3-64 checksum of the compressed blob is added

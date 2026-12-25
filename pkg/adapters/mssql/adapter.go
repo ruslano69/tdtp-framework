@@ -486,7 +486,7 @@ func (a *Adapter) ExecuteRawQuery(ctx context.Context, query string) (*packet.Da
 	}
 
 	// Фильтруем read-only поля (timestamp) как в ExportTable.
-	schema, scannedRows = a.PostProcessRows(ctx, schema, scannedRows)
+	schema, scannedRows = base.FilterReadOnlyFields(ctx, schema, scannedRows)
 
 	dataPacket := packet.NewDataPacket(packet.TypeReference, "query_result")
 	dataPacket.Schema = schema

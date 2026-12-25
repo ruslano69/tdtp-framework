@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/audit"
 	"github.com/ruslano69/tdtp-framework/pkg/cli/commands"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
@@ -44,6 +45,12 @@ func routeCommand(
 	mercuryURL := *flags.MercuryURL
 	if mercuryURL == "" {
 		mercuryURL = config.Security.MercuryURL
+	}
+
+	// Every command that exports a table follows the same rule. A pipeline does
+	// not read the flag: its SQL names the columns itself.
+	if *flags.Pipeline == "" {
+		ctx = base.WithIncludeReadOnlyFields(ctx, *flags.ReadOnlyFields)
 	}
 
 	var err error

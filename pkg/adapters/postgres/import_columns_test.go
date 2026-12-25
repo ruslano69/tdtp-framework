@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 )
 
 func TestIntegration_ImportIntoGeneratedColumns(t *testing.T) {
@@ -49,7 +50,7 @@ func TestIntegration_ImportIntoGeneratedColumns(t *testing.T) {
 				return s
 			}
 			want := dump()
-			packets, err := adapter.ExportTable(ctx, table)
+			packets, err := adapter.ExportTable(base.WithIncludeReadOnlyFields(ctx, true), table)
 			if err != nil {
 				t.Fatalf("export: %v", err)
 			}

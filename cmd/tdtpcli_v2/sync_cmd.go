@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/audit"
 	"github.com/ruslano69/tdtp-framework/pkg/cli/commands"
 )
 
 type syncCommand struct {
 	Base
+	readonly       bool
 	table          string
 	output         string
 	trackingField  string
@@ -36,6 +38,7 @@ Writes changed rows to a TDTP file, or to the configured broker with
 --to-broker. Advances the checkpoint only after successful output.`
 	fs := newCommandFlagSet(c.CmdName)
 	fs.StringVarP(&c.output, "output", "o", "", "output file (default: <table>.xml)")
+	fs.BoolVar(&c.readonly, "readonly-fields", false, "include read-only (computed/identity) columns")
 	fs.StringVar(&c.trackingField, "tracking-field", "updated_at", "timestamp, sequence or version field")
 	fs.StringVar(&c.checkpointFile, "checkpoint-file", "checkpoint.yaml", "checkpoint state file")
 	fs.IntVar(&c.batchSize, "batch-size", 1000, "maximum rows in one sync batch")
@@ -117,6 +120,7 @@ func (c *syncCommand) Run(ctx context.Context, d *Deps, out Output, _ []string) 
 	}
 	var rows int64
 	destination := outputFile(c.output, c.table, "xml")
+	ctx = base.WithIncludeReadOnlyFields(ctx, c.readonly)
 	err = commands.IncrementalSync(ctx, adb, commands.SyncOptions{
 		TableName: c.table, OutputFile: destination,
 		TrackingField: c.trackingField, CheckpointFile: c.checkpointFile,

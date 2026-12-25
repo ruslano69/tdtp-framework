@@ -584,7 +584,17 @@ tdtpcli -config <config.yaml> --export <table> [--output <file>]
 - `--compress` — compress with zstd (level 3 by default)
 - `--compress-level <1-19>` — 1 is fastest, 19 is smallest
 - `--hash` — **deprecated, does nothing.** The XXH3 checksum is added automatically whenever `--compress` is used. The flag is still accepted so existing scripts keep working
-- `--readonly-fields` — include read-only fields (timestamp, computed, identity)
+- `--readonly-fields` — include read-only fields: columns the database fills by itself. Without the flag they are left out and named in a `NOTICE`. It works for every database and for `--export`, `--export-xlsx`, `--export-broker`, `--sync-incremental` and `--process-request`; the tracking field of an incremental sync is always exported
+
+  | Database | Read-only fields |
+  |---|---|
+  | MS SQL Server | `IDENTITY`, computed columns, `timestamp`/`rowversion` |
+  | PostgreSQL | `GENERATED ALWAYS AS IDENTITY`, `GENERATED ALWAYS AS (...) STORED` |
+  | MySQL | generated columns (`AUTO_INCREMENT` accepts values and is always exported) |
+  | SQLite | generated columns |
+  | Oracle | `GENERATED ALWAYS AS IDENTITY`, virtual columns |
+
+  To move a table together with its keys, export it with this flag
 - `--compact` — use the v1.3.1 compact format (carry-forward for fixed fields)
 - `--fixed-fields <fields>` — comma-separated list of fixed fields, used with `--compact`; detected automatically from `_prefix` or from the data when omitted
 - `--compact-tail` — append a tail row listing every fixed field explicitly, for stream validation and state handover

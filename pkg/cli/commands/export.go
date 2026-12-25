@@ -14,7 +14,6 @@ import (
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
 	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
-	"github.com/ruslano69/tdtp-framework/pkg/adapters/mssql"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/mercury"
 	"github.com/ruslano69/tdtp-framework/pkg/processors"
@@ -257,9 +256,8 @@ func ExportTable(ctx context.Context, config *adapters.Config, opts ExportOption
 
 	fmt.Printf("Exporting table '%s'...\n", opts.TableName)
 
-	// Add includeReadOnly flag to context for MS SQL adapter
-	// (other adapters will ignore it)
-	ctx = mssql.WithIncludeReadOnlyFields(ctx, opts.ReadOnlyFields)
+	// --readonly-fields applies to every adapter
+	ctx = base.WithIncludeReadOnlyFields(ctx, opts.ReadOnlyFields)
 
 	// --fast: skip SpecialValues detection for maximum throughput
 	if opts.Fast {

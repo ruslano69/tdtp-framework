@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/sync"
 )
@@ -131,6 +132,10 @@ func IncrementalSync(ctx context.Context, config *adapters.Config, opts SyncOpti
 	defer reportParseFailures(os.Stderr, adapter)
 
 	say("Exporting incremental changes...\n")
+
+	// The checkpoint is read back from the exported rows, so the tracking field
+	// stays in the packet even when it is an identity column.
+	ctx = base.WithKeptField(ctx, opts.TrackingField)
 
 	// Export with incremental query
 	var packets []*packet.DataPacket

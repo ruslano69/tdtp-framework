@@ -11,6 +11,7 @@ import (
 
 	"github.com/ruslano69/tdtp-framework/cmd/tdtp-xray/services"
 	"github.com/ruslano69/tdtp-framework/pkg/adapters"
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	_ "github.com/ruslano69/tdtp-framework/pkg/adapters/mssql"
 	_ "github.com/ruslano69/tdtp-framework/pkg/adapters/mysql"
 	_ "github.com/ruslano69/tdtp-framework/pkg/adapters/postgres"
@@ -836,7 +837,8 @@ func (a *App) loadDBToWorkspace(ctx context.Context, ws *etl.Workspace, source S
 		return err
 	}
 
-	packets, err := adapter.ExportTableWithQuery(ctx, source.TableName, &packet.Query{Limit: 1000}, "", "")
+	// The workspace table has every column of the source, read-only ones included.
+	packets, err := adapter.ExportTableWithQuery(base.WithIncludeReadOnlyFields(ctx, true), source.TableName, &packet.Query{Limit: 1000}, "", "")
 	if err != nil {
 		return fmt.Errorf("failed to export data from '%s': %w", source.TableName, err)
 	}

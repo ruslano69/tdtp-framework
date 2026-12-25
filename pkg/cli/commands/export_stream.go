@@ -43,6 +43,13 @@ func streamExportTable(
 		return fmt.Errorf("--stream does not support object storage yet: use --output <file>")
 	}
 
+	// Потоку фильтровать постфактум нечего: read-only колонки убираются из схемы
+	// заранее, и читатель их не запрашивает.
+	schema, _, err := base.DropReadOnlyFields(ctx, tableName, schema, nil)
+	if err != nil {
+		return err
+	}
+
 	// Схему берём ТУ, ЧТО ВЕРНУЛ читатель: она может отличаться от переданной.
 	// MSSQL выкидывает read-only колонки, и обычный путь делает это хуком после
 	// чтения; потоку фильтровать постфактум нечего, поэтому он согласовывает

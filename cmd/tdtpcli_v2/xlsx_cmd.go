@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/audit"
 	"github.com/ruslano69/tdtp-framework/pkg/cli/commands"
 )
@@ -13,6 +14,7 @@ import (
 // to XLSX. Same engine as v1 (commands.ExportTableToXLSX).
 type exportXLSXCommand struct {
 	Base
+	readonly bool
 	p        processorFlags
 	table    string
 	sheet    string
@@ -30,6 +32,7 @@ func newExportXLSXCommand() *exportXLSXCommand {
 Needs --config: this command talks to a database.`
 	fs := newCommandFlagSet("export-xlsx")
 	fs.StringVar(&c.table, "table", "", "table to export (required)")
+	fs.BoolVar(&c.readonly, "readonly-fields", false, "include read-only (computed/identity) columns")
 	fs.StringVar(&c.sheet, "sheet", "Sheet1", "worksheet name")
 	fs.BoolVar(&c.translit, "translit", false, "transliterate non-ASCII field names to ASCII headers")
 	fs.StringVarP(&c.output, "output", "o", "", "output file (default: <table>.xlsx)")
@@ -85,6 +88,7 @@ func (c *exportXLSXCommand) Run(ctx context.Context, d *Deps, out Output, args [
 		return UsageError{Err: err}
 	}
 	target := outputFile(c.output, c.table, "xlsx")
+	ctx = base.WithIncludeReadOnlyFields(ctx, c.readonly)
 	err = commands.ExportTableToXLSX(ctx, cfg, commands.XLSXOptions{
 		ProcessorMgr: procs,
 		TableName:    c.table,

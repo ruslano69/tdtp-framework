@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ruslano69/tdtp-framework/pkg/adapters/base"
 	"github.com/ruslano69/tdtp-framework/pkg/audit"
 	"github.com/ruslano69/tdtp-framework/pkg/cli/commands"
 )
 
 type processRequestCommand struct {
 	Base
-	output string
+	readonly bool
+	output   string
 }
 
 func newProcessRequestCommand() *processRequestCommand {
@@ -26,6 +28,7 @@ func newProcessRequestCommand() *processRequestCommand {
 Looks for <Recipient>.yaml beside the request, falling back to --config.
 The recipient's database adapter must be licensed.`
 	fs := newCommandFlagSet(c.CmdName)
+	fs.BoolVar(&c.readonly, "readonly-fields", false, "include read-only (computed/identity) columns")
 	fs.StringVarP(&c.output, "output", "o", "", "response file (default: <request>_response.tdtp.xml)")
 	c.FlagSet = fs
 	return c
@@ -65,6 +68,7 @@ func (c *processRequestCommand) Run(ctx context.Context, d *Deps, out Output, ar
 	} else if out.Quiet {
 		progress = io.Discard
 	}
+	ctx = base.WithIncludeReadOnlyFields(ctx, c.readonly)
 	if err := commands.ProcessRequest(ctx, commands.ProcessRequestOptions{
 		RequestFile: requestFile, OutputFile: responseFile,
 		ConfigsDir: filepath.Dir(requestFile), DefaultConfig: defaultDB,
