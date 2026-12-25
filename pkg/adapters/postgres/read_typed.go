@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/ruslano69/tdtp-framework/pkg/core/packet"
 	"github.com/ruslano69/tdtp-framework/pkg/core/schema"
@@ -60,6 +61,30 @@ func pgTypedScanSupported(pkgSchema packet.Schema) bool {
 	return true
 }
 
+// textColumnsScanSafe проверяет по ответу сервера то, чего не видно из схемы:
+// PostgreSQLToTDTP отдаёт TypeText с пустым Subtype на любой тип, которого не
+// знает (interval, диапазоны, point, bit...). Такую колонку pgx запрашивает в
+// бинарном формате, а pgtype.Text принял бы её байты за готовый текст — в
+// пакет ушёл бы мусор с U+0000 вместо значения. Известные такие типы сервер
+// присылает текстом (textResultFormats); проверка держит остальные.
+func textColumnsScanSafe(cols []pgconn.FieldDescription, pkgSchema packet.Schema) bool {
+	if len(cols) != len(pkgSchema.Fields) {
+		return false
+	}
+	for i, f := range pkgSchema.Fields {
+		if schema.DataType(f.Type) != schema.TypeText || cols[i].Format == pgtype.TextFormatCode {
+			continue
+		}
+		switch cols[i].DataTypeOID {
+		case pgtype.TextOID, pgtype.VarcharOID, pgtype.BPCharOID, pgtype.NameOID:
+			// бинарный формат этих типов — тот же текст
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // readAllRowsTyped — то же самое, что readRowsWithSQL, для схем, прошедших
 // pgTypedScanSupported. Декодирует каждую строку через rows.Scan в
 // переиспользуемые типизированные приёмники, затем собирает те же формы any
@@ -70,11 +95,15 @@ func pgTypedScanSupported(pkgSchema packet.Schema) bool {
 // Полей ровно len(pkgSchema.Fields) — иначе типизированный путь не
 // применяется вовсе (см. вызывающий код в ReadAllRows).
 func (a *Adapter) readAllRowsTyped(ctx context.Context, sqlQuery string, pkgSchema packet.Schema) ([][]string, error) {
-	rows, err := a.pool.Query(ctx, sqlQuery)
+	rows, err := a.pool.Query(ctx, sqlQuery, textResultFormats())
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute SQL: %w", err)
 	}
 	defer rows.Close()
+
+	if !textColumnsScanSafe(rows.FieldDescriptions(), pkgSchema) {
+		return a.collectRows(rows, pkgSchema)
+	}
 
 	n := len(pkgSchema.Fields)
 	dests := make([]any, n)

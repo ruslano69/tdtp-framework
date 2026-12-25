@@ -445,6 +445,11 @@ func (a *Adapter) importWithCopy(ctx context.Context, pkt *packet.DataPacket) er
 		columnNames = append(columnNames, field.Name)
 	}
 
+	decodeArray, err := a.copyArrayDecoder(ctx, pkt.Header.TableName, pkt.Schema.Fields)
+	if err != nil {
+		return err
+	}
+
 	// Подготавливаем данные для COPY
 	rows := make([][]any, 0, len(pkt.Data.Rows))
 	for _, row := range pkt.Data.Rows {
@@ -453,6 +458,11 @@ func (a *Adapter) importWithCopy(ctx context.Context, pkt *packet.DataPacket) er
 
 		for i, val := range values {
 			rowData[i] = a.convertValue(val, pkt.Schema.Fields[i])
+			if decodeArray != nil {
+				if rowData[i], err = decodeArray(i, rowData[i]); err != nil {
+					return fmt.Errorf("failed to COPY data: %w", err)
+				}
+			}
 		}
 
 		rows = append(rows, rowData)

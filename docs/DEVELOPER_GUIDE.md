@@ -1132,8 +1132,13 @@ packets, err = adapter.ExportTableWithQuery(ctx, "users", query, "", "")
 | TEXT (subtype=uuid) | UUID |
 | TEXT (subtype=jsonb) | JSONB |
 | TEXT (subtype=inet) | INET |
+| TEXT (subtype=array) | any array, as the literal `{a,b}` |
+| TEXT | ranges, INTERVAL, BIT, geometry — PostgreSQL's own text form |
 | BOOLEAN | BOOLEAN |
 | TIMESTAMP | TIMESTAMP, TIMESTAMPTZ |
+
+The types PostgreSQL alone has, and what import does with them, are described
+in [the adapter's README](../pkg/adapters/postgres/README.md#data-types).
 
 ---
 
