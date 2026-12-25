@@ -29,7 +29,7 @@ func (a *Adapter) ReadAllRowsStream(ctx context.Context, tableName string, pkgSc
 	}
 	query := fmt.Sprintf("SELECT * FROM %s", quotedTable)
 
-	rows, err := a.pool.Query(ctx, query)
+	rows, err := a.pool.Query(ctx, query, textResultFormats())
 	if err != nil {
 		return pkgSchema, nil, nil, fmt.Errorf("failed to query table: %w", err)
 	}
@@ -47,7 +47,7 @@ func (a *Adapter) ReadAllRowsStream(ctx context.Context, tableName string, pkgSc
 				errc <- err
 				return
 			}
-			values, err := rows.Values()
+			values, err := readValues(rows)
 			if err != nil {
 				errc <- fmt.Errorf("failed to scan row: %w", err)
 				return

@@ -2,6 +2,27 @@
 
 All notable changes to tdtp-framework are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- PostgreSQL: a table with an array column can be exported and loaded back.
+  Without a `uuid`, `json` or `jsonb` column next to it the export failed with
+  `U+0000 at offset 0, which XML 1.0 does not allow`; with one, the array was
+  written as a JSON list and import refused it with `malformed array literal`.
+  An array is now written as the specification describes it, a PostgreSQL
+  literal with `subtype="array"`, dimensions and bounds included.
+- PostgreSQL: ranges, `interval`, bit strings and geometry are written in
+  PostgreSQL's own text form. They failed or came out as the fields of a Go
+  structure, depending on the other columns of the table.
+
+### Changed
+
+- **The text of an array in a packet changes from `["a","b"]` to `{a,b}`.**
+  Code that parsed the JSON list has to be adjusted. Readers of any version
+  load the new form into PostgreSQL; files written before keep the old form and
+  have to be exported again to be loaded back.
+
 ## [1.28.1] - 2026-12-21
 
 ### Changed

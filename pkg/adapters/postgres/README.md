@@ -44,10 +44,47 @@ JSON                TEXT (subtype="json")       JSON
 INET                TEXT (subtype="inet")       INET
 CIDR                TEXT (subtype="cidr")       CIDR
 MACADDR             TEXT (subtype="macaddr")    MACADDR
-INTEGER[]           TEXT (subtype="array")      INTEGER[]
+any array           TEXT (subtype="array")      TEXT[] (new table), own type (existing)
 TIMESTAMPTZ         TIMESTAMP (subtype="tz")    TIMESTAMPTZ
 SERIAL              INTEGER (subtype="serial")  SERIAL
 ```
+
+**Types that exist only in PostgreSQL**
+
+Arrays, ranges, `interval`, bit strings and geometry have no counterpart in
+MSSQL, MySQL, SQLite, Oracle or Access. They travel as TEXT, holding exactly
+what PostgreSQL itself prints for the value:
+
+| PostgreSQL | In the packet | `subtype` | Example of a value |
+|---|---|---|---|
+| `text[]`, `integer[]`, `uuid[]`, any other array | TEXT | `array` | `{a,"b c",NULL}` |
+| multi-dimensional array, array with its own bounds | TEXT | `array` | `{{1,2},{3,4}}`, `[5:6]={7,8}` |
+| `int4range`, `daterange`, `tstzrange`, ... | TEXT | none | `[1,5)`, `empty` |
+| `int4multirange`, ... | TEXT | none | `{[1,3),[5,8)}` |
+| `interval` | TEXT | none | `1 mon 2 days 03:04:05.6` |
+| `bit`, `varbit` | TEXT | none | `101` |
+| `point`, `box`, `line`, `lseg`, `path`, `polygon`, `circle` | TEXT | none | `(1.5,2)` |
+
+What happens on import:
+
+- **Into an existing PostgreSQL table** (strategies `replace`, `ignore`,
+  `fail`) the server converts the text to the type of the column, so the value
+  comes back unchanged. Create the table first if the exact type matters.
+- **Into a table the import creates** (the table was missing, or the strategy
+  is `copy`, which always rebuilds it) an array becomes `TEXT[]`, and the
+  types without a `subtype` become `TEXT`. The element type is not in the
+  packet.
+- **Into any other database** the value stays text. An array is not JSON:
+  `{a,b}` has to be parsed as a PostgreSQL array literal.
+
+A JSON list inside a `json`/`jsonb` column is not an array and stays JSON.
+
+Versions up to 1.28.1 did not follow this. A table that had an array and no
+`uuid`, `json` or `jsonb` column failed to export with
+`U+0000 at offset 0, which XML 1.0 does not allow`; with such a column the
+array was written as a JSON list (`["a","b"]`) without a `subtype`, and import
+rejected it with `malformed array literal`. Export those tables again to get a
+packet that can be loaded back.
 
 ### Migration scenarios
 
@@ -197,7 +234,7 @@ QuoteIdentifier("order")  → "order" (reserved word)
 - [ ] `import.go` - COPY-based bulk insert
 - [ ] `import.go` — handle sequences
 - [ ] `integration_test.go` — full coverage
-- [ ] Array support (PostgreSQL-specific)
+- [x] Array support (PostgreSQL-specific)
 - [ ] Benchmark PostgreSQL vs SQLite
 
 ### v1.0 (planned)
@@ -254,7 +291,8 @@ sqliteTgt.ImportPackets(packets, sqlite.StrategyReplace)
 
 ## Known limitations
 
-1. **Arrays:** stored as TEXT with `subtype="array"`; the exact element type is not preserved
+1. **Arrays:** stored as TEXT with `subtype="array"`; the exact element type is
+   not preserved, so a table created by the import gets `TEXT[]`
 2. **Composite types:** unsupported (TODO v1.1)
 3. **Domains:** treated as their base type
 4. **Enums:** stored as TEXT (TODO v1.1)

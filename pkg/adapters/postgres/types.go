@@ -82,7 +82,11 @@ func PostgreSQLToTDTP(pgType string) (schema.DataType, string, error) {
 	case "xml":
 		return schema.TypeText, "xml", nil
 
-	// Array types
+	// Array types. information_schema.columns, откуда схему берёт
+	// GetTableSchema, сообщает о любом массиве одним словом "ARRAY"; запись
+	// с "[]" — это format_type и ручной ввод.
+	case "array":
+		return schema.TypeText, "array", nil
 	default:
 		if strings.HasSuffix(baseType, "[]") {
 			return schema.TypeText, "array", nil

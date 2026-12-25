@@ -902,7 +902,7 @@ shape and the version stamp.
 - `jsonb` — JSON binary (`TEXT length="-1" subtype="jsonb"`)
 - `json` — JSON text (`TEXT length="-1" subtype="json"`)
 - `inet` — IP address (`TEXT subtype="inet"`)
-- `array` — array (`TEXT subtype="array"`)
+- `array` — PostgreSQL array (`TEXT length="-1" subtype="array"`)
 - `timestamptz` — timestamp with time zone (`TIMESTAMP timezone="UTC" subtype="timestamptz"`)
 
 ### Special types through subtype
@@ -930,6 +930,12 @@ shape and the version stamp.
 <Field name="tags" type="TEXT" length="-1" subtype="array"></Field>
 <R>{tag1,tag2,tag3}</R>
 ```
+
+The value is a PostgreSQL array literal, whatever the element type: elements
+with spaces, commas, braces or quotes are double-quoted, a missing element is
+`NULL`, dimensions are nested braces (`{{1,2},{3,4}}`). It is not JSON.
+PostgreSQL is the only supported database that has arrays; the others keep the
+literal as text.
 
 ---
 

@@ -162,16 +162,21 @@ func (a *Adapter) ExportTableWithQuery(ctx context.Context, tableName string, qu
 
 // readRowsWithSQL выполняет SQL запрос и возвращает строки
 func (a *Adapter) readRowsWithSQL(ctx context.Context, sql string, schema packet.Schema) ([][]string, error) {
-	rows, err := a.pool.Query(ctx, sql)
+	rows, err := a.pool.Query(ctx, sql, textResultFormats())
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute SQL: %w", err)
 	}
 	defer rows.Close()
 
+	return a.collectRows(rows, schema)
+}
+
+// collectRows дочитывает открытый запрос через readValues.
+func (a *Adapter) collectRows(rows pgx.Rows, schema packet.Schema) ([][]string, error) {
 	var dataRows [][]string
 
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := readValues(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}
@@ -304,9 +309,9 @@ func (a *Adapter) ExportTableIncremental(ctx context.Context, tableName string, 
 	// Выполняем запрос
 	var rows pgx.Rows
 	if incrementalConfig.InitialValue != "" {
-		rows, err = a.pool.Query(ctx, query, incrementalConfig.InitialValue)
+		rows, err = a.pool.Query(ctx, query, textResultFormats(), incrementalConfig.InitialValue)
 	} else {
-		rows, err = a.pool.Query(ctx, query)
+		rows, err = a.pool.Query(ctx, query, textResultFormats())
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to read incremental data: %w", err)
@@ -318,7 +323,7 @@ func (a *Adapter) ExportTableIncremental(ctx context.Context, tableName string, 
 	var lastTrackingValue string
 
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := readValues(rows)
 		if err != nil {
 			return nil, "", fmt.Errorf("failed to scan row: %w", err)
 		}

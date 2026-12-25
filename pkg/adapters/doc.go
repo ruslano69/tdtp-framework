@@ -161,7 +161,7 @@ Level 1 определяет единый API для всех операций �
 	DATETIME          → TIMESTAMP     → TEXT        → DATETIME2
 	TEXT (uuid)       → UUID          → TEXT        → UNIQUEIDENTIFIER
 	TEXT (json)       → JSONB         → TEXT        → NVARCHAR(MAX)
-	TEXT (array:*)    → ARRAY         → TEXT        → не поддерживается
+	TEXT (array)      → TEXT[]        → TEXT        → NVARCHAR(MAX)
 
 # Производительность
 
